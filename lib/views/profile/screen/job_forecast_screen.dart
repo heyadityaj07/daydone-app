@@ -1,0 +1,221 @@
+import 'package:day_done/configure/theme_helper.dart';
+import 'package:day_done/controller/owner/job/job_forecast_controller.dart';
+import 'package:day_done/views/profile/job_forecast/widgets/ForecastSummary.dart';
+import 'package:day_done/views/profile/job_forecast/widgets/MonthCard.dart';
+import 'package:day_done/views/profile/job_forecast/widgets/forecast_filter_chips.dart';
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+
+class JobForecastScreen extends GetView<JobForecastController> {
+  const JobForecastScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = ThemeConfig(context);
+    return Scaffold(
+      backgroundColor: theme.MprimaryBackground,
+      appBar: AppBar(
+        title: Text(
+          "Job Forecast",
+          style: TextStyle(
+            color: theme.MprimaryText,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        centerTitle: true,
+        elevation: 0,
+        backgroundColor: Colors.transparent,
+        leading: IconButton(
+          onPressed: () => Get.back(),
+          icon: Icon(
+            Icons.arrow_back_ios_new,
+            color: theme.MprimaryText,
+            size: 20,
+          ),
+        ),
+      ),
+      body: Obx(() {
+        if (controller.isLoading.value) {
+          return const Center(child: CircularProgressIndicator());
+        }
+
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+
+              // Year Selector
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    onPressed: controller.previousYear,
+                    color: theme.MsecondaryText,
+                    icon: const Icon(Icons.chevron_left),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: theme.McardBackground,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: theme.MstrokeColor, width: 1.5),
+                    ),
+                    child: Text(
+                      "${controller.selectedYear.value}",
+                      style: TextStyle(
+                        fontSize: 16,
+                        color: theme.MprimaryText,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: controller.nextYear,
+                    color: theme.MsecondaryText,
+                    icon: const Icon(Icons.chevron_right),
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: 16),
+              const ForecastFilterChips(),
+              const SizedBox(height: 16),
+
+              const ForecastSummary(),
+              const SizedBox(height: 16),
+
+              // Filter info banner
+              _buildFilterBanner(context),
+
+              const SizedBox(height: 10),
+
+              Expanded(
+                child: controller.yearJobCount == 0
+                    ? _buildEmptyState(context)
+                    : ListView.builder(
+                        padding: const EdgeInsets.only(bottom: 20),
+                        itemCount: controller.filteredMonths.length,
+                        itemBuilder: (_, i) =>
+                            MonthCard(month: controller.filteredMonths[i]),
+                      ),
+              ),
+            ],
+          ),
+        );
+      }),
+    );
+  }
+
+  Widget _buildFilterBanner(BuildContext context) {
+    final theme = ThemeConfig(context);
+    return Obx(() {
+      final filter = controller.viewFilter.value;
+      if (filter == JobViewFilter.all) return const SizedBox.shrink();
+
+      String title = "";
+      String desc = "";
+      Color bgColor = Colors.blue.withOpacity(0.1);
+      Color textColor = Colors.blue;
+
+      switch (filter) {
+        case JobViewFilter.scheduled:
+          title = "Showing Scheduled Jobs Only";
+          desc = "Jobs with status: Scheduled and In Progress";
+          bgColor = Colors.blue.withOpacity(0.1);
+          textColor = Colors.blue.shade700;
+          break;
+        case JobViewFilter.completed:
+          title = "Showing Completed Jobs Only";
+          desc = "Jobs with status: Completed";
+          bgColor = Colors.green.withOpacity(0.1);
+          textColor = Colors.green.shade700;
+          break;
+        case JobViewFilter.waiting:
+          title = "Showing Pending Quotes Only";
+          desc = "Jobs with status: Waiting and Cancelled";
+          bgColor = Colors.purple.withOpacity(0.1);
+          textColor = Colors.purple.shade700;
+          break;
+        default:
+          break;
+      }
+
+      return Container(
+        padding: const EdgeInsets.all(12),
+        margin: const EdgeInsets.only(bottom: 16),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: textColor.withOpacity(0.3)),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.info_outline, color: textColor, size: 20),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      color: textColor,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                    ),
+                  ),
+                  Text(
+                    desc,
+                    style: TextStyle(
+                      color: textColor.withOpacity(0.8),
+                      fontSize: 10,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    });
+  }
+
+  Widget _buildEmptyState(BuildContext context) {
+    final theme = ThemeConfig(context);
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            Icons.calendar_today_outlined,
+            size: 64,
+            color: theme.MdisabledText,
+          ),
+          const SizedBox(height: 16),
+          Text(
+            "No jobs for ${controller.selectedYear.value}",
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: theme.MprimaryText,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 40),
+            child: Text(
+              "Jobs scheduled for this year will appear here with revenue forecasts.",
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 14, color: theme.MsecondaryText),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
