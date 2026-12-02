@@ -7,9 +7,12 @@ import 'package:day_done/configure/custom_snackbar.dart';
 import 'package:day_done/controller/owner/job/AddJobController.dart';
 import 'package:day_done/model/customer_model.dart';
 import 'package:day_done/model/home_job_model.dart';
+import 'package:day_done/model/invoice_model.dart';
+import 'package:day_done/model/xero_sync_state.dart';
 import 'package:day_done/offlinedata/sharepreferencedata.dart';
 import 'package:day_done/services/job_reference_recycle_service.dart';
 import 'package:day_done/services/site_visit_schedule_service.dart';
+import 'package:day_done/services/xero_service.dart';
 import 'package:day_done/views/job/bottom_sheet/DeleteJobBottomSheet.dart';
 import 'package:day_done/views/job/widget/create_job_card_dialog.dart';
 import 'package:day_done/views/job/widget/dialogs/deleting_progress_dialog.dart';
@@ -24,13 +27,23 @@ class JobsController extends GetxController {
   var allJobs = <HomeJobModel>[].obs;
   var tenantData = <String, dynamic>{}.obs;
   var syncingJobs = <String>{}.obs;
+  var jobInvoices = <String, InvoiceDocumentModel>{}.obs;
   StreamSubscription? _tenantSubscription;
+  StreamSubscription? _invoicesSubscription;
   int _jobsSnapshotVersion = 0;
 
   bool get isAccountingConnected {
     final integration = tenantData['accountingIntegration'];
     if (integration is Map) {
       return integration['connected'] == true;
+    }
+    return false;
+  }
+
+  bool get isXeroAutoSync {
+    final integration = tenantData['accountingIntegration'];
+    if (integration is Map) {
+      return integration['autoSync'] == true;
     }
     return false;
   }
@@ -78,6 +91,7 @@ class JobsController extends GetxController {
     _startDraftsListener();
     _startCustomersListener();
     _startTenantListener();
+    _startInvoicesListener();
   }
 
   @override
@@ -983,8 +997,16 @@ class JobsController extends GetxController {
       );
       return;
     }
-    final synced = job.accountingSync?['synced'] ?? false;
-    if (synced) {
+    final invoice = jobInvoices[job.id];
+    if (invoice != null && isVerifiedXeroInvoiceSync(invoice)) {
+      AppSnackbar().show(
+        title: 'Info',
+        message: 'This invoice is already synced to Xero',
+        type: SnackType.info,
+      );
+      return;
+    }
+    if (invoice == null && (job.accountingSync?['synced'] == true)) {
       AppSnackbar().show(
         title: 'Info',
         message: 'This job is already synced',
@@ -997,9 +1019,6 @@ class JobsController extends GetxController {
     try {
       final provider = accountingProvider;
       final providerName = provider == 'quickbooks' ? 'QuickBooks' : 'Xero';
-      final functionName = provider == 'quickbooks'
-          ? 'syncJobToQuickBooks'
-          : 'syncJobToXero';
 
       AppSnackbar().show(
         title: 'Syncing',
@@ -1007,26 +1026,75 @@ class JobsController extends GetxController {
         type: SnackType.info,
       );
 
-      final callable = FirebaseFunctions.instance.httpsCallable(functionName);
-      final result = await callable.call({
-        'tenantId': AppPreferences.getTenantId(),
-        'jobId': job.id,
-      });
-
-      if (result.data != null && result.data['success'] == true) {
-        AppSnackbar().show(
-          title: 'Success',
-          message: 'Job synced to $providerName!',
-          type: SnackType.success,
+      final tenantId = AppPreferences.getTenantId() ?? '';
+      if (provider == 'quickbooks') {
+        final callable =
+            FirebaseFunctions.instance.httpsCallable('syncJobToQuickBooks');
+        final result = await callable.call({
+          'tenantId': tenantId,
+          'jobId': job.id,
+        });
+        if (result.data != null && result.data['success'] == true) {
+          AppSnackbar().show(
+            title: 'Success',
+            message: 'Job synced to QuickBooks!',
+            type: SnackType.success,
+          );
+        } else {
+          final errorMsg = result.data?['message'] ?? 'Failed to sync job';
+          AppSnackbar().show(
+            title: 'Error',
+            message: errorMsg,
+            type: SnackType.error,
+          );
+        }
+      } else if (invoice != null) {
+        final bool isRecovery = isExhaustedRecoveryEligible(invoice);
+        final result = await XeroService.syncInvoice(
+          tenantId: tenantId,
+          jobId: job.id,
+          invoiceId: invoice.id,
+          recovery: isRecovery,
         );
+        if (result.success) {
+          AppSnackbar().show(
+            title: 'Success',
+            message: result.message ?? 'Invoice synced to Xero!',
+            type: SnackType.success,
+          );
+        } else {
+          AppSnackbar().show(
+            title: 'Error',
+            message: result.message ?? 'Failed to sync invoice',
+            type: SnackType.error,
+          );
+        }
       } else {
-        final errorMsg = result.data?['message'] ?? 'Failed to sync job';
-        AppSnackbar().show(
-          title: 'Error',
-          message: errorMsg,
-          type: SnackType.error,
+        // Fallback to job-level sync
+        final result = await XeroService.syncJob(
+          tenantId: tenantId,
+          jobId: job.id,
         );
+        if (result.success) {
+          AppSnackbar().show(
+            title: 'Success',
+            message: result.message ?? 'Job synced to $providerName!',
+            type: SnackType.success,
+          );
+        } else {
+          AppSnackbar().show(
+            title: 'Error',
+            message: result.message ?? 'Failed to sync job',
+            type: SnackType.error,
+          );
+        }
       }
+    } on XeroCallFailure catch (e) {
+      AppSnackbar().show(
+        title: 'Error',
+        message: e.message,
+        type: SnackType.error,
+      );
     } catch (error) {
       debugPrint('Sync error: $error');
       String errorMessage = 'Failed to sync job';
@@ -1265,6 +1333,39 @@ class JobsController extends GetxController {
     }
   }
 
+  void _startInvoicesListener() {
+    String? tenantId = AppPreferences.getTenantId();
+    if (tenantId == null || tenantId.isEmpty) return;
+
+    _invoicesSubscription = _db
+        .collection('invoices')
+        .where('tenantId', isEqualTo: tenantId)
+        .snapshots()
+        .listen((snap) {
+      final map = <String, InvoiceDocumentModel>{};
+      for (var doc in snap.docs) {
+        try {
+          final inv = InvoiceDocumentModel.fromFirestore(doc);
+          if (inv.jobId != null && inv.jobId!.isNotEmpty) {
+            final existing = map[inv.jobId];
+            final invDate = inv.createdAt ?? inv.issuedAt;
+            final existingDate = existing?.createdAt ?? existing?.issuedAt;
+            if (existing == null ||
+                (invDate != null &&
+                    (existingDate == null || invDate.isAfter(existingDate)))) {
+              map[inv.jobId!] = inv;
+            }
+          }
+        } catch (e) {
+          debugPrint('Error parsing invoice ${doc.id}: $e');
+        }
+      }
+      jobInvoices.value = map;
+    }, onError: (err) {
+      debugPrint('Error listening to invoices: $err');
+    });
+  }
+
   @override
   void onClose() {
     _jobsSnapshotVersion++;
@@ -1273,6 +1374,7 @@ class JobsController extends GetxController {
     _draftsSubscription?.cancel();
     _tenantSubscription?.cancel();
     _customersSubscription?.cancel();
+    _invoicesSubscription?.cancel();
     super.onClose();
   }
 }

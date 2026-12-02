@@ -11,11 +11,13 @@ import 'package:day_done/configure/theme_helper.dart';
 import 'package:day_done/controller/owner/job/AddJobController.dart';
 import 'package:day_done/controller/owner/job/jobs_controller.dart';
 import 'package:day_done/model/home_job_model.dart';
+import 'package:day_done/model/payment_record.dart';
 import 'package:day_done/model/task_model.dart';
 import 'package:day_done/offlinedata/sharepreferencedata.dart';
 import 'package:day_done/services/expense_category_service.dart';
 import 'package:day_done/services/job_reference_recycle_service.dart';
 import 'package:day_done/services/notification_service.dart';
+import 'package:day_done/services/payment_identity_service.dart';
 import 'package:day_done/services/site_visit_schedule_service.dart';
 import 'package:day_done/views/job/bottom_sheet/DeleteJobBottomSheet.dart';
 import 'package:day_done/views/job/widget/dialogs/completing_job_progress_dialog.dart';
@@ -58,6 +60,8 @@ class JobDetailsController extends GetxController {
   final RxList<Map<String, dynamic>> tempTasks = <Map<String, dynamic>>[].obs;
   final RxList<Map<String, dynamic>> employees = <Map<String, dynamic>>[].obs;
   final RxList<Map<String, dynamic>> taskTemplates =
+      <Map<String, dynamic>>[].obs;
+  final RxList<Map<String, dynamic>> quoteTemplates =
       <Map<String, dynamic>>[].obs;
 
   // ─── Photos ───────────────────────────────────────
@@ -612,6 +616,40 @@ class JobDetailsController extends GetxController {
     _unsubs.add(sub.cancel);
   }
 
+  void ensureTaskTemplatesListening() {
+    final tid = tenantId.isNotEmpty ? tenantId : (AppPreferences.getTenantId() ?? '');
+    if (taskTemplates.isEmpty && tid.isNotEmpty) {
+      _listenToTaskTemplates(tid);
+    }
+  }
+
+  void _listenToQuoteTemplates(String tid) {
+    if (tid.isEmpty) return;
+    try {
+      final sub = _db
+          .collection('quoteTemplates')
+          .where('tenantId', isEqualTo: tid)
+          .snapshots()
+          .listen((snap) {
+            quoteTemplates.assignAll(
+              snap.docs.map((d) => {'id': d.id, ...d.data()}).toList(),
+            );
+          }, onError: (e) {
+            debugPrint('Error listening to quoteTemplates: $e');
+          });
+      _unsubs.add(sub.cancel);
+    } catch (e) {
+      debugPrint('Error setting up quoteTemplates listener: $e');
+    }
+  }
+
+  void ensureQuoteTemplatesListening() {
+    final tid = tenantId.isNotEmpty ? tenantId : (AppPreferences.getTenantId() ?? '');
+    if (quoteTemplates.isEmpty && tid.isNotEmpty) {
+      _listenToQuoteTemplates(tid);
+    }
+  }
+
   Future<void> loadExpenseCategories() async {
     final tid = tenantId;
     if (tid.isEmpty) return;
@@ -642,6 +680,7 @@ class JobDetailsController extends GetxController {
       // Load Categories first or in parallel
       loadExpenseCategories();
       _listenToTaskTemplates(tenantId);
+      _listenToQuoteTemplates(tenantId);
 
       // Check if doc(id) exists directly or if we need to resolve by jobReference/jobid
       String targetDocId = id;
@@ -1359,6 +1398,9 @@ class JobDetailsController extends GetxController {
       case 'online_payment':
       case 'Online Payment':
         return 'Online Payment';
+      case 'manual':
+      case 'Manual':
+        return 'Manual Payment';
       default:
         return method;
     }
@@ -3782,17 +3824,39 @@ class JobDetailsController extends GetxController {
         invoiceType = amountPaid == 0 ? 'deposit' : 'final';
       }
 
-      final record = {
-        'amount': amount,
-        'paymentMethod': method,
-        'status': 'succeeded',
-        'createdAt': Timestamp.fromDate(paymentDate),
-        'recordedAt': Timestamp.now(),
-        'type': 'manual',
-        'invoiceType': invoiceType,
-        if (referenceNumber.isNotEmpty) 'referenceNumber': referenceNumber,
-        if (notes.isNotEmpty) 'notes': notes,
-      };
+      final effectiveTenantId =
+          tenantId.isNotEmpty ? tenantId : job.tenantId;
+      final invoiceMatch = await PaymentIdentityService.selectPaymentInvoice(
+        jobId: job.id,
+        tenantId: effectiveTenantId,
+        invoiceType: invoiceType,
+      );
+      final invoiceDocId = invoiceMatch?['invoiceDocumentId'] as String?;
+      final invoiceAllocation = PaymentIdentityService.buildInvoiceAllocation(
+        invoiceDocumentId: invoiceDocId,
+        invoiceType: invoiceType,
+        reason: invoiceDocId == null ? 'unresolved_invoice' : null,
+      );
+
+      final record = PaymentRecord(
+        paymentRecordId: PaymentIdentityService.createPaymentRecordId('manual'),
+        amount: amount,
+        currency: 'GBP',
+        paymentMethod: method,
+        status: 'succeeded',
+        type: 'manual',
+        createdAt: paymentDate,
+        recordedAt: DateTime.now(),
+        recordedBy:
+            AppPreferences.getEmail() ?? AppPreferences.getUserId() ?? '',
+        invoiceType: invoiceType,
+        invoiceDocumentId: invoiceDocId,
+        invoiceAllocation: invoiceAllocation,
+        providerMetadata:
+            PaymentIdentityService.buildProviderMetadata(provider: 'daydone'),
+        notes: notes.isNotEmpty ? notes : null,
+        referenceNumber: referenceNumber.isNotEmpty ? referenceNumber : null,
+      ).toMap();
 
       final currentRecords = List<dynamic>.from(job.paymentRecords ?? []);
       currentRecords.add(record);
@@ -3847,15 +3911,31 @@ class JobDetailsController extends GetxController {
     if (job == null) return;
     try {
       final records = List<dynamic>.from(job.paymentRecords ?? []);
-      // Find the matching record by createdAt or amount
+      // Find the matching record by paymentRecordId or status + amount
       for (int i = 0; i < records.length; i++) {
         final r = records[i];
-        if (r['status'] == 'pending_verification' &&
-            r['amount'] == paymentRecord['amount']) {
+        final bool idMatches = paymentRecord['paymentRecordId'] != null &&
+            r['paymentRecordId'] != null &&
+            r['paymentRecordId'].toString().isNotEmpty &&
+            r['paymentRecordId'] == paymentRecord['paymentRecordId'];
+        final bool statusAndAmountMatch = (r['status'] == 'pending_verification' &&
+            r['amount'] == paymentRecord['amount']);
+
+        if (idMatches || statusAndAmountMatch) {
+          final recordMap = Map<String, dynamic>.from(r);
+          if (recordMap['paymentRecordId'] == null ||
+              recordMap['paymentRecordId'].toString().isEmpty) {
+            recordMap['paymentRecordId'] =
+                PaymentIdentityService.createPaymentRecordId('pay');
+          }
+          final currentUid = AppPreferences.getUserId() ??
+              FirebaseAuth.instance.currentUser?.uid ??
+              '';
           records[i] = {
-            ...Map<String, dynamic>.from(r),
+            ...recordMap,
             'status': approve ? 'verified' : 'rejected',
             approve ? 'verifiedAt' : 'rejectedAt': Timestamp.now(),
+            approve ? 'verifiedBy' : 'rejectedBy': currentUid,
           };
           break;
         }
@@ -5056,6 +5136,18 @@ class JobDetailsController extends GetxController {
     }
   }
 
+  /// True if completed job is awaiting invoice issuance before Xero sync (F10)
+  bool get shouldShowAwaitingIssuanceNotice {
+    final job = jobData.value;
+    if (job == null || job.status.toLowerCase() != 'completed') return false;
+    final accounting = tenantData['accountingIntegration'] as Map?;
+    final bool isXeroConnected = accounting?['connected'] == true;
+    final bool autoSync = accounting?['autoSync'] == true;
+    final autoSet = tenantData['automationSettings'] as Map?;
+    final bool autoSendEnabled = autoSet?['sendInvoiceOnComplete'] != false;
+    return isXeroConnected && autoSync && !autoSendEnabled;
+  }
+
   /// Called right after a job is marked as completed.
   /// Re-fetches tenant settings (they may have changed since the screen
   /// was opened) and triggers the `sendInvoiceEmail` cloud function when
@@ -5067,7 +5159,20 @@ class JobDetailsController extends GetxController {
       final autoSet = tenantData['automationSettings'] as Map?;
       // Missing value is treated as enabled (matches Profile settings default)
       final bool enabled = autoSet?['sendInvoiceOnComplete'] != false;
-      if (!enabled) return;
+      if (!enabled) {
+        final accounting = tenantData['accountingIntegration'] as Map?;
+        final bool isXeroConnected = accounting?['connected'] == true;
+        final bool autoSync = accounting?['autoSync'] == true;
+        if (isXeroConnected && autoSync) {
+          AppSnackbar().show(
+            title: 'Awaiting Invoice Issuance',
+            message:
+                'Job completed. Issue or send the invoice to trigger Xero sync.',
+            type: SnackType.info,
+          );
+        }
+        return;
+      }
       await sendInvoiceCloudFn(isAutoSend: true);
     } catch (e) {
       debugPrint('Auto-send invoice on complete failed: $e');

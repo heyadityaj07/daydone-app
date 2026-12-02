@@ -7,8 +7,11 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:day_done/configure/api_config.dart';
 import 'package:day_done/configure/custom_snackbar.dart';
 import 'package:day_done/controller/owner/settings/settings_controller.dart';
+import 'package:day_done/model/invoice_model.dart';
+import 'package:day_done/model/xero_sync_state.dart';
 import 'package:day_done/offlinedata/sharepreferencedata.dart';
 import 'package:day_done/services/secure_storage_service.dart';
+import 'package:day_done/services/xero_service.dart';
 import 'package:day_done/views/job/widget/dialogs/sending_invoice_progress_dialog.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -107,6 +110,95 @@ class InvoiceHubController extends GetxController {
 
   final RxList<Map<String, dynamic>> invoicesList =
       <Map<String, dynamic>>[].obs;
+  final syncingJobIds = <String>{}.obs;
+
+  bool get isXeroConnected {
+    final integration = tenantInfo['accountingIntegration'];
+    if (integration is Map) {
+      return integration['connected'] == true;
+    }
+    return false;
+  }
+
+  bool get isXeroAutoSync {
+    final integration = tenantInfo['accountingIntegration'];
+    if (integration is Map) {
+      return integration['autoSync'] == true;
+    }
+    return false;
+  }
+
+  InvoiceDocumentModel? getInvoiceForJob(String jobId) {
+    final raw = invoicesList.firstWhereOrNull((inv) => inv['jobId'] == jobId);
+    if (raw != null) {
+      return InvoiceDocumentModel.fromMap(raw, id: raw['id']?.toString() ?? '');
+    }
+    return null;
+  }
+
+  Future<void> retryOrRecoverSync(String jobId) async {
+    final invoice = getInvoiceForJob(jobId);
+    final tenantId = AppPreferences.getTenantId() ?? '';
+    if (tenantId.isEmpty) return;
+
+    syncingJobIds.add(jobId);
+    try {
+      if (invoice != null) {
+        final bool isRecovery = isExhaustedRecoveryEligible(invoice);
+        final res = await XeroService.syncInvoice(
+          tenantId: tenantId,
+          jobId: jobId,
+          invoiceId: invoice.id,
+          recovery: isRecovery,
+        );
+        if (res.success) {
+          AppSnackbar().show(
+            title: 'Success',
+            message: res.message ?? 'Invoice synced to Xero!',
+            type: SnackType.success,
+          );
+        } else {
+          AppSnackbar().show(
+            title: 'Error',
+            message: res.message ?? 'Sync failed',
+            type: SnackType.error,
+          );
+        }
+      } else {
+        final res = await XeroService.syncJob(
+          tenantId: tenantId,
+          jobId: jobId,
+        );
+        if (res.success) {
+          AppSnackbar().show(
+            title: 'Success',
+            message: res.message ?? 'Job synced to Xero!',
+            type: SnackType.success,
+          );
+        } else {
+          AppSnackbar().show(
+            title: 'Error',
+            message: res.message ?? 'Sync failed',
+            type: SnackType.error,
+          );
+        }
+      }
+    } on XeroCallFailure catch (e) {
+      AppSnackbar().show(
+        title: 'Error',
+        message: e.message,
+        type: SnackType.error,
+      );
+    } catch (e) {
+      AppSnackbar().show(
+        title: 'Error',
+        message: e.toString(),
+        type: SnackType.error,
+      );
+    } finally {
+      syncingJobIds.remove(jobId);
+    }
+  }
 
   @override
   void onInit() {

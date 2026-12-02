@@ -6,6 +6,7 @@ import 'package:day_done/controller/interactive_tour_controller.dart';
 import 'package:day_done/controller/owner/job/AddJobController.dart';
 import 'package:day_done/controller/owner/job/myjobs_controller.dart';
 import 'package:day_done/model/home_job_model.dart';
+import 'package:day_done/model/xero_sync_state.dart';
 import 'package:day_done/routes/routes.dart';
 import 'package:day_done/views/job/screen/my_jobs_screen.dart';
 import 'package:day_done/views/job/widget/add_site_visit_sheet.dart';
@@ -1527,84 +1528,174 @@ class JobCard extends StatelessWidget {
                     const SizedBox(height: 6),
                     Obx(() {
                       final isSyncing = controller.syncingJobs.contains(job.id);
-                      final isSynced = job.accountingSync?['synced'] == true;
                       final isCompleted =
                           job.status.toLowerCase() == 'completed';
+                      final invoice = controller.jobInvoices[job.id];
 
-                      if (isSynced) {
-                        return Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.green.withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.check_circle_outline,
-                                color: Colors.green,
-                                size: 14,
-                              ),
-                              SizedBox(width: 4),
-                              Text(
-                                "Synced",
-                                style: TextStyle(
-                                  color: Colors.green,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
+                      if (invoice != null) {
+                        final state = deriveXeroSyncState(
+                          isXeroConnected: controller.isAccountingConnected,
+                          autoSync: controller.isXeroAutoSync,
+                          invoice: invoice,
                         );
-                      } else if (isCompleted) {
-                        return GestureDetector(
-                          onTap: isSyncing
-                              ? null
-                              : () => controller.handleSyncToAccounting(job),
-                          child: Container(
+
+                        if (state == XeroInvoiceSyncState.synced) {
+                          return Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 8,
                               vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: Colors.purple.withOpacity(0.1),
+                              color: Colors.green.withOpacity(0.1),
                               borderRadius: BorderRadius.circular(12),
                             ),
-                            child: Row(
+                            child: const Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                isSyncing
-                                    ? const SizedBox(
-                                        width: 10,
-                                        height: 10,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: Colors.purple,
-                                        ),
-                                      )
-                                    : const Icon(
-                                        Icons.cloud_upload_outlined,
-                                        color: Colors.purple,
-                                        size: 14,
-                                      ),
-                                const SizedBox(width: 4),
+                                Icon(
+                                  Icons.check_circle_outline,
+                                  color: Colors.green,
+                                  size: 14,
+                                ),
+                                SizedBox(width: 4),
                                 Text(
-                                  isSyncing ? "Syncing..." : "Sync",
-                                  style: const TextStyle(
-                                    color: Colors.purple,
+                                  "Synced",
+                                  style: TextStyle(
+                                    color: Colors.green,
                                     fontSize: 11,
                                     fontWeight: FontWeight.w500,
                                   ),
                                 ),
                               ],
                             ),
-                          ),
-                        );
+                          );
+                        } else if (isCompleted) {
+                          final color = state.color;
+                          final label = isSyncing ? "Syncing..." : state.label;
+                          final icon = state.icon;
+
+                          return GestureDetector(
+                            onTap: isSyncing
+                                ? null
+                                : () => controller.handleSyncToAccounting(job),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: color.withOpacity(0.1),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  isSyncing
+                                      ? SizedBox(
+                                          width: 10,
+                                          height: 10,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: color,
+                                          ),
+                                        )
+                                      : Icon(
+                                          icon,
+                                          color: color,
+                                          size: 14,
+                                        ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    label,
+                                    style: TextStyle(
+                                      color: color,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }
+                      } else {
+                        // Legacy job-level fallback
+                        final isSynced = job.accountingSync?['synced'] == true;
+                        if (isSynced) {
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.green.withOpacity(0.1),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.check_circle_outline,
+                                  color: Colors.green,
+                                  size: 14,
+                                ),
+                                SizedBox(width: 4),
+                                Text(
+                                  "Synced",
+                                  style: TextStyle(
+                                    color: Colors.green,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        } else if (isCompleted) {
+                          return GestureDetector(
+                            onTap: isSyncing
+                                ? null
+                                : () => controller.handleSyncToAccounting(job),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.purple.withOpacity(0.1),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  isSyncing
+                                      ? const SizedBox(
+                                          width: 10,
+                                          height: 10,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.purple,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.cloud_upload_outlined,
+                                          color: Colors.purple,
+                                          size: 14,
+                                        ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    isSyncing ? "Syncing..." : "Sync",
+                                    style: const TextStyle(
+                                      color: Colors.purple,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }
                       }
                       return const SizedBox.shrink();
                     }),
@@ -1614,36 +1705,60 @@ class JobCard extends StatelessWidget {
             ],
           ),
 
-          /// SYNC FAILURE BANNER
+          /// SYNC FAILURE / ATTENTION BANNER
           if (!job.isSiteVisit && controller.isAccountingConnected && job.syncToAccounting != false)
             Obx(() {
               final isSyncing = controller.syncingJobs.contains(job.id);
-              final isSynced = job.accountingSync?['synced'] == true;
-              final hasError =
-                  job.accountingSync?['syncError'] != null &&
-                  job.accountingSync?['syncError'].toString().isNotEmpty ==
-                      true;
               final isCompleted = job.status.toLowerCase() == 'completed';
+              final invoice = controller.jobInvoices[job.id];
 
-              if (!isSynced &&
+              String? errorMsg;
+              bool showBanner = false;
+              bool isExhausted = false;
+
+              if (invoice != null) {
+                final state = deriveXeroSyncState(
+                  isXeroConnected: controller.isAccountingConnected,
+                  autoSync: controller.isXeroAutoSync,
+                  invoice: invoice,
+                );
+                if (state == XeroInvoiceSyncState.needsAttention ||
+                    state == XeroInvoiceSyncState.retrying) {
+                  showBanner = true;
+                  errorMsg = invoice.accountingSync?.lastError;
+                  isExhausted = isExhaustedRecoveryEligible(invoice);
+                }
+              } else {
+                final isSynced = job.accountingSync?['synced'] == true;
+                final hasError =
+                    job.accountingSync?['syncError'] != null &&
+                    job.accountingSync?['syncError'].toString().isNotEmpty == true;
+                if (!isSynced && isCompleted && hasError) {
+                  showBanner = true;
+                  errorMsg = job.accountingSync?['syncError']?.toString();
+                }
+              }
+
+              if (showBanner &&
                   isCompleted &&
-                  hasError) {
-                final errorMsg =
-                    job.accountingSync?['syncError']?.toString() ?? '';
+                  errorMsg != null &&
+                  errorMsg.isNotEmpty) {
                 return Container(
                   margin: const EdgeInsets.only(top: 10, bottom: 4),
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: Colors.red.withOpacity(0.08),
+                    color: (isExhausted ? Colors.amber : Colors.red).withOpacity(0.08),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: Colors.red.withOpacity(0.2)),
+                    border: Border.all(
+                      color: (isExhausted ? Colors.amber : Colors.red).withOpacity(0.2),
+                    ),
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(
-                        Icons.error_outline,
-                        color: Colors.red,
+                      Icon(
+                        isExhausted ? Icons.warning_amber_rounded : Icons.error_outline,
+                        color: isExhausted ? Colors.amber.shade800 : Colors.red,
                         size: 16,
                       ),
                       const SizedBox(width: 8),
@@ -1651,10 +1766,10 @@ class JobCard extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              "Sync Failed",
+                            Text(
+                              isExhausted ? "Manual Investigation Required" : "Sync Failed",
                               style: TextStyle(
-                                color: Colors.red,
+                                color: isExhausted ? Colors.amber.shade900 : Colors.red,
                                 fontSize: 12,
                                 fontWeight: FontWeight.bold,
                               ),
@@ -1662,8 +1777,8 @@ class JobCard extends StatelessWidget {
                             const SizedBox(height: 2),
                             Text(
                               errorMsg,
-                              style: const TextStyle(
-                                color: Colors.red,
+                              style: TextStyle(
+                                color: isExhausted ? Colors.amber.shade900 : Colors.red,
                                 fontSize: 11,
                               ),
                               maxLines: 2,
@@ -1673,8 +1788,7 @@ class JobCard extends StatelessWidget {
                             GestureDetector(
                               onTap: isSyncing
                                   ? null
-                                  : () =>
-                                        controller.handleSyncToAccounting(job),
+                                  : () => controller.handleSyncToAccounting(job),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
@@ -1685,7 +1799,7 @@ class JobCard extends StatelessWidget {
                                   ),
                                   const SizedBox(width: 4),
                                   Text(
-                                    "Retry Sync",
+                                    isExhausted ? "Resolve & Recover" : "Retry Sync",
                                     style: TextStyle(
                                       color: Colors.blue.shade700,
                                       fontSize: 11,

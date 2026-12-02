@@ -23,6 +23,7 @@ class JobTask {
   bool showLinePricing;
   int order;
   String? groupId;
+  String? sourceTemplateId;
 
   JobTask({
     this.id,
@@ -40,6 +41,7 @@ class JobTask {
     this.showLinePricing = true,
     this.order = 0,
     this.groupId,
+    this.sourceTemplateId,
   });
 
   double get lineTotal => quantity * price;
@@ -71,6 +73,9 @@ class JobTask {
       groupId: (data['groupId'] ?? '').toString().trim().isEmpty
           ? null
           : data['groupId'].toString().trim(),
+      sourceTemplateId: (data['sourceTemplateId'] ?? '').toString().trim().isEmpty
+          ? null
+          : data['sourceTemplateId'].toString().trim(),
     );
   }
 
@@ -94,6 +99,8 @@ class JobTask {
       'order': order,
       if (groupId != null && groupId!.trim().isNotEmpty)
         'groupId': groupId!.trim(),
+      if (sourceTemplateId != null && sourceTemplateId!.trim().isNotEmpty)
+        'sourceTemplateId': sourceTemplateId!.trim(),
     };
   }
 }

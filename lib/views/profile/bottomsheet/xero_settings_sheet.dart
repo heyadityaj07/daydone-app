@@ -2,6 +2,7 @@ import 'package:day_done/configure/custom_snackbar.dart';
 import 'package:day_done/configure/theme_helper.dart';
 import 'package:day_done/configure/widget/AppSwitch.dart';
 import 'package:day_done/controller/profile/editprofilecontroller.dart';
+import 'package:day_done/views/profile/bottomsheet/xero_payment_accounts_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -239,6 +240,79 @@ class _XeroSettingsSheetState extends State<XeroSettingsSheet> {
               ),
               const SizedBox(height: 24),
 
+              // Payment Accounts Configuration
+              Text(
+                "Payment Account",
+                style: outfitRegular(fontSize: 12, color: theme.MsecondaryText),
+              ),
+              const SizedBox(height: 12),
+              Obx(() {
+                final paymentAcc = _controller.accountingPaymentAccountCode.value;
+                final expenseAcc = _controller.accountingExpenseAccountCode.value;
+                final isConfigured = paymentAcc.isNotEmpty;
+
+                return Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    border: Border.all(
+                      color: isConfigured ? theme.MstrokeColor : Colors.orange.withValues(alpha: 0.5),
+                    ),
+                    borderRadius: BorderRadius.circular(16),
+                    color: isConfigured ? null : Colors.orange.withValues(alpha: 0.05),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        isConfigured ? Icons.account_balance : Icons.warning_amber_rounded,
+                        color: isConfigured ? colorPrimary : Colors.orange,
+                        size: 24,
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              isConfigured ? "Account: $paymentAcc" : "Payment Account Not Configured",
+                              style: outfitMedium(
+                                fontSize: 14,
+                                color: theme.MprimaryText,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              isConfigured
+                                  ? (expenseAcc.isNotEmpty ? "Fee Expense: $expenseAcc" : "Payments will sync to this account")
+                                  : "Required for pushing DayDone payments to Xero",
+                              style: outfitRegular(
+                                fontSize: 12,
+                                color: isConfigured
+                                    ? theme.MsecondaryText
+                                    : Colors.orange.shade800,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          Get.bottomSheet(
+                            const XeroPaymentAccountsSheet(),
+                            isScrollControlled: true,
+                            backgroundColor: Colors.transparent,
+                          );
+                        },
+                        child: Text(
+                          isConfigured ? "Change" : "Configure",
+                          style: outfitMedium(fontSize: 13, color: colorPrimary),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+              const SizedBox(height: 24),
+
               // Payment Processing Fees
               Text(
                 "Payment Processing Fees",
@@ -269,7 +343,7 @@ class _XeroSettingsSheetState extends State<XeroSettingsSheet> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                "Automatically create expense for payment fees",
+                                "Automatically records Xero expense for actual Stripe processing fees",
                                 style: outfitRegular(
                                   fontSize: 12,
                                   color: theme.MsecondaryText.withValues(
@@ -291,52 +365,6 @@ class _XeroSettingsSheetState extends State<XeroSettingsSheet> {
                         ),
                       ],
                     ),
-                    if (_paymentFeesEnabled) ...[
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  "Percentage Fee (%)",
-                                  style: outfitMedium(
-                                    fontSize: 14,
-                                    color: theme.MprimaryText,
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                _buildPrefixField(
-                                  _percentageFeeController,
-                                  isNumber: true,
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  "Fixed Fee (£)",
-                                  style: outfitMedium(
-                                    fontSize: 14,
-                                    color: theme.MprimaryText,
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                _buildPrefixField(
-                                  _fixedFeeController,
-                                  isNumber: true,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
                   ],
                 ),
               ),

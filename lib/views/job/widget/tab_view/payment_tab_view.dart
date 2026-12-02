@@ -125,7 +125,11 @@ class PaymentTabView extends StatelessWidget {
             final String rawMethod = payment['paymentMethod']?.toString() ?? '';
             final String method = c.getPaymentMethodLabel(rawMethod);
             final String invoiceType =
-                payment['invoiceType']?.toString() ?? 'payment';
+                (payment['invoiceAllocation'] is Map
+                    ? payment['invoiceAllocation']['invoiceType']?.toString()
+                    : null) ??
+                payment['invoiceType']?.toString() ??
+                'payment';
             final String notes = payment['notes']?.toString() ?? '';
 
             DateTime? notifiedDate;
@@ -894,6 +898,14 @@ class PaymentTabView extends StatelessWidget {
               methodLabel = 'Cash Payment';
             }
             final rejectionReason = record['rejectionReason']?.toString() ?? '';
+            final allocType = record['invoiceAllocation'] is Map
+                ? record['invoiceAllocation']['invoiceType']?.toString()
+                : null;
+            final invoiceType = allocType ?? record['invoiceType']?.toString();
+            final providerMeta = record['providerMetadata'] is Map
+                ? Map<String, dynamic>.from(record['providerMetadata'])
+                : null;
+            final xeroSyncStatus = providerMeta?['xeroSyncStatus']?.toString();
 
             DateTime? date;
             if (record['createdAt'] is Timestamp) {
@@ -977,6 +989,16 @@ class PaymentTabView extends StatelessWidget {
                                   ),
                                 ),
                               ],
+                              if (invoiceType != null && invoiceType.isNotEmpty) ...[
+                                2.height,
+                                Text(
+                                  'Invoice: ${invoiceType[0].toUpperCase()}${invoiceType.substring(1)}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: theme.MsecondaryText,
+                                  ),
+                                ),
+                              ],
                               if (rejectionReason.isNotEmpty) ...[
                                 4.height,
                                 Text(
@@ -1011,9 +1033,77 @@ class PaymentTabView extends StatelessWidget {
                             ],
                           ),
                         ),
-                        _statusChip(
-                          c.getStatusLabel(status),
-                          c.getPaymentStatusColor(status),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            _statusChip(
+                              c.getStatusLabel(status),
+                              c.getPaymentStatusColor(status),
+                            ),
+                            if (xeroSyncStatus != null &&
+                                xeroSyncStatus.isNotEmpty) ...[
+                              4.height,
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: (xeroSyncStatus == 'synced'
+                                          ? Colors.green
+                                          : (xeroSyncStatus == 'failed'
+                                              ? Colors.red
+                                              : Colors.blue))
+                                      .withOpacity(0.1),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: (xeroSyncStatus == 'synced'
+                                            ? Colors.green
+                                            : (xeroSyncStatus == 'failed'
+                                                ? Colors.red
+                                                : Colors.blue))
+                                        .withOpacity(0.3),
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      xeroSyncStatus == 'synced'
+                                          ? Icons.check_circle_outline
+                                          : (xeroSyncStatus == 'failed'
+                                              ? Icons.error_outline
+                                              : Icons.sync),
+                                      size: 10,
+                                      color: xeroSyncStatus == 'synced'
+                                          ? Colors.green
+                                          : (xeroSyncStatus == 'failed'
+                                              ? Colors.red
+                                              : Colors.blue),
+                                    ),
+                                    4.width,
+                                    Text(
+                                      xeroSyncStatus == 'synced'
+                                          ? 'Xero Synced'
+                                          : (xeroSyncStatus == 'failed'
+                                              ? 'Xero Failed'
+                                              : 'Xero Syncing'),
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w600,
+                                        color: xeroSyncStatus == 'synced'
+                                            ? Colors.green
+                                            : (xeroSyncStatus == 'failed'
+                                                ? Colors.red
+                                                : Colors.blue),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ],
                     ),
@@ -1983,7 +2073,12 @@ class _PaymentVerificationSheetState extends State<_PaymentVerificationSheet> {
     final String methodLabel = widget.controller.getPaymentMethodLabel(
       rawMethod,
     );
-    final String invoiceType = payment['invoiceType']?.toString() ?? 'payment';
+    final String invoiceType =
+        (payment['invoiceAllocation'] is Map
+            ? payment['invoiceAllocation']['invoiceType']?.toString()
+            : null) ??
+        payment['invoiceType']?.toString() ??
+        'payment';
     final String notes = payment['notes']?.toString() ?? '';
     final String customerName = job?.customerName ?? 'Customer';
 

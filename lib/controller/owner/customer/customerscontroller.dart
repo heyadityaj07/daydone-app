@@ -20,8 +20,11 @@ class CustomersController extends GetxController {
   var isLoading = false.obs;
   var activeTab = 'Customers'.obs;
 
+  final RxSet<String> activeMaintenanceCustomerIds = <String>{}.obs;
+
   StreamSubscription? _customersSub;
   StreamSubscription? _jobsSub;
+  StreamSubscription? _maintenanceSub;
 
   @override
   void onInit() {
@@ -60,6 +63,41 @@ class CustomersController extends GetxController {
             isLoading.value = false;
           },
         );
+
+    _listenMaintenanceConfigurations(tenantId);
+  }
+
+  void _listenMaintenanceConfigurations(String tenantId) {
+    _maintenanceSub?.cancel();
+    try {
+      _maintenanceSub = _db
+          .collection('maintenanceConfigurations')
+          .where('tenantId', isEqualTo: tenantId)
+          .snapshots()
+          .listen(
+            (snap) {
+              final Set<String> activeIds = snap.docs
+                  .where((d) => d.data()['enabled'] == true)
+                  .map((d) => d.data()['customerId']?.toString() ?? '')
+                  .where((id) => id.isNotEmpty)
+                  .toSet();
+
+              activeMaintenanceCustomerIds.assignAll(activeIds);
+              filteredCustomers.refresh();
+            },
+            onError: (e) {
+              debugPrint("maintenanceConfigurations listen error: $e");
+            },
+          );
+    } catch (e) {
+      debugPrint("Error setting up maintenanceConfigurations listener: $e");
+    }
+  }
+
+  bool hasActiveMaintenanceReminder(dynamic customer) {
+    if (customer == null) return false;
+    final String id = customer is Customer ? customer.id : customer.toString();
+    return activeMaintenanceCustomerIds.contains(id);
   }
 
   void _filterCustomers() {
@@ -176,6 +214,7 @@ class CustomersController extends GetxController {
   void onClose() {
     _customersSub?.cancel();
     _jobsSub?.cancel();
+    _maintenanceSub?.cancel();
     searchController.dispose();
     super.onClose();
   }

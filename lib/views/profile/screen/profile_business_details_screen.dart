@@ -19,6 +19,7 @@ import '../bottomsheet/edit_business_profile_sheet.dart';
 import '../bottomsheet/edit_vat_settings_sheet.dart';
 import '../bottomsheet/quickbooks_settings_sheet.dart';
 import '../bottomsheet/quote_validity_period_sheet.dart';
+import '../bottomsheet/xero_payment_accounts_sheet.dart';
 import '../bottomsheet/xero_settings_sheet.dart';
 
 class ProfileBusinessDetailsScreen extends GetView<EditProfileController> {
@@ -738,6 +739,98 @@ class ProfileBusinessDetailsScreen extends GetView<EditProfileController> {
                             if (controller.isAccountingConnected.value &&
                                 controller.accountingProvider.value ==
                                     'xero') ...[
+                              if (controller.accountingIntegrationError.value.isNotEmpty) ...[
+                                Container(
+                                  margin: const EdgeInsets.only(bottom: 8),
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: Colors.red.withValues(alpha: 0.1),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: Colors.red.withValues(alpha: 0.3)),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(Icons.error_outline, size: 14, color: Colors.red),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: Text(
+                                          controller.accountingIntegrationError.value,
+                                          style: outfitRegular(fontSize: 11, color: Colors.red),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                              GestureDetector(
+                                onTap: () {
+                                  Get.bottomSheet(
+                                    const XeroPaymentAccountsSheet(),
+                                    isScrollControlled: true,
+                                    backgroundColor: Colors.transparent,
+                                  );
+                                },
+                                child: Builder(
+                                  builder: (context) {
+                                    final bool isConfigured = controller.accountingPaymentAccountCode.value.isNotEmpty ||
+                                        controller.accountingPaymentAccountId.value.isNotEmpty;
+                                    final String accountLabel = controller.accountingPaymentAccountName.value.isNotEmpty
+                                        ? controller.accountingPaymentAccountName.value
+                                        : (controller.accountingPaymentAccountCode.value.isNotEmpty
+                                            ? controller.accountingPaymentAccountCode.value
+                                            : "Not configured");
+                                    return Container(
+                                      margin: const EdgeInsets.only(bottom: 8),
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                      decoration: BoxDecoration(
+                                        color: isConfigured
+                                            ? primary.withValues(alpha: 0.08)
+                                            : Colors.orange.withValues(alpha: 0.1),
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(
+                                          color: isConfigured
+                                              ? primary.withValues(alpha: 0.3)
+                                              : Colors.orange.withValues(alpha: 0.4),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            isConfigured
+                                                ? Icons.account_balance
+                                                : Icons.warning_amber_rounded,
+                                            size: 14,
+                                            color: isConfigured
+                                                ? primary
+                                                : Colors.orange,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Text(
+                                              isConfigured
+                                                  ? "Payment Account: $accountLabel"
+                                                  : "Payment Account: Not configured",
+                                              style: outfitMedium(
+                                                fontSize: 11,
+                                                color: isConfigured
+                                                    ? primary
+                                                    : Colors.orange.shade800,
+                                              ),
+                                            ),
+                                          ),
+                                          Icon(
+                                            Icons.chevron_right,
+                                            size: 14,
+                                            color: isConfigured
+                                                ? primary
+                                                : Colors.orange,
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
                               Row(
                                 children: [
                                   Text(

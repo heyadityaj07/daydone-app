@@ -17,6 +17,7 @@ import '../../configure/custom_snackbar.dart';
 import '../../configure/frontfamily.dart';
 import '../../configure/theme_helper.dart';
 import '../../offlinedata/sharepreferencedata.dart';
+import '../../services/xero_service.dart';
 import '../../views/job/widget/dialogs/deleting_progress_dialog.dart';
 import '../../views/profile/screen/stripe_webview_screen.dart';
 import '../owner/NotificationController.dart' as daydone;
@@ -119,6 +120,11 @@ class EditProfileController extends GetxController with WidgetsBindingObserver {
   var accountingPaymentFeesEnabled = false.obs;
   var accountingPaymentPercentageFee = 0.0.obs;
   var accountingPaymentFixedFee = 0.0.obs;
+  var accountingPaymentAccountCode = "".obs;
+  var accountingPaymentAccountId = "".obs;
+  var accountingPaymentAccountName = "".obs;
+  var accountingExpenseAccountCode = "".obs;
+  var accountingIntegrationError = "".obs;
   var accountingLastSyncedAt = "".obs;
 
   // Subscription Details
@@ -637,6 +643,7 @@ Best regards,
       isAccountingConnected.value = acc['connected'] ?? false;
       accountingAutoSync.value = acc['autoSync'] ?? false;
       accountingSyncInvoicesOnly.value = acc['syncInvoicesOnly'] ?? false;
+      accountingIntegrationError.value = acc['error']?.toString() ?? "";
 
       var settings = acc['settings'] as Map<String, dynamic>? ?? {};
       accountingSyncCustomers.value = settings['syncCustomers'] ?? true;
@@ -644,9 +651,19 @@ Best regards,
       accountingSyncPayments.value = settings['syncPayments'] ?? true;
       accountingInvoicePrefix.value = settings['invoicePrefix'] ?? "INV-";
       accountingQuotePrefix.value = settings['quotePrefix'] ?? "QT-";
+      accountingPaymentAccountCode.value =
+          settings['paymentAccountCode']?.toString() ?? "";
+      accountingPaymentAccountId.value =
+          settings['paymentAccountId']?.toString() ?? "";
+      accountingPaymentAccountName.value =
+          settings['paymentAccountName']?.toString() ?? "";
 
-      var fees = settings['paymentFees'] as Map<String, dynamic>? ?? {};
+      var fees = (acc['paymentFees'] as Map<String, dynamic>?) ??
+          (settings['paymentFees'] as Map<String, dynamic>?) ??
+          {};
       accountingPaymentFeesEnabled.value = fees['enabled'] ?? false;
+      accountingExpenseAccountCode.value =
+          fees['expenseAccountCode']?.toString() ?? "";
       accountingPaymentPercentageFee.value = (fees['percentageFee'] ?? 0.0)
           .toDouble();
       accountingPaymentFixedFee.value = (fees['fixedFee'] ?? 0.0).toDouble();
@@ -1965,6 +1982,37 @@ Best regards,
     );
   }
 
+  Future<void> saveXeroAccountCodes({
+    required String paymentAccountCode,
+    required String expenseAccountCode,
+    String? paymentAccountId,
+    String? paymentAccountName,
+  }) async {
+    String? tenantId = AppPreferences.getTenantId();
+    if (tenantId == null || tenantId.isEmpty) return;
+
+    final Map<String, dynamic> updateData = {
+      'accountingIntegration.settings.paymentAccountCode': paymentAccountCode,
+      'accountingIntegration.paymentFees.expenseAccountCode': expenseAccountCode,
+    };
+    if (paymentAccountId != null) {
+      updateData['accountingIntegration.settings.paymentAccountId'] = paymentAccountId;
+    }
+    if (paymentAccountName != null) {
+      updateData['accountingIntegration.settings.paymentAccountName'] = paymentAccountName;
+    }
+
+    await _db.collection('tenants').doc(tenantId).update(updateData);
+    accountingPaymentAccountCode.value = paymentAccountCode;
+    if (paymentAccountId != null) {
+      accountingPaymentAccountId.value = paymentAccountId;
+    }
+    if (paymentAccountName != null) {
+      accountingPaymentAccountName.value = paymentAccountName;
+    }
+    accountingExpenseAccountCode.value = expenseAccountCode;
+  }
+
   Future<void> updateAccountingSettings({
     required bool autoSync,
     required bool syncInvoicesOnly,
@@ -1974,14 +2022,16 @@ Best regards,
     required String invoicePrefix,
     required String quotePrefix,
     required bool paymentFeesEnabled,
-    required double paymentPercentageFee,
-    required double paymentFixedFee,
+    double paymentPercentageFee = 0.0,
+    double paymentFixedFee = 0.0,
+    String? expenseAccountCode,
   }) async {
     String? tenantId = AppPreferences.getTenantId();
     if (tenantId == null || tenantId.isEmpty) return;
 
     isLoading.value = true;
     try {
+      final effectiveExpenseCode = expenseAccountCode ?? accountingExpenseAccountCode.value;
       await _db.collection('tenants').doc(tenantId).update({
         'accountingIntegration.autoSync': autoSync,
         'accountingIntegration.syncInvoicesOnly': syncInvoicesOnly,
@@ -1990,12 +2040,16 @@ Best regards,
         'accountingIntegration.settings.syncPayments': syncPayments,
         'accountingIntegration.settings.invoicePrefix': invoicePrefix,
         'accountingIntegration.settings.quotePrefix': quotePrefix,
-        'accountingIntegration.settings.paymentFees.enabled':
-            paymentFeesEnabled,
-        'accountingIntegration.settings.paymentFees.percentageFee':
-            paymentPercentageFee,
-        'accountingIntegration.settings.paymentFees.fixedFee': paymentFixedFee,
+        // Top-level paymentFees path used by backend
+        'accountingIntegration.paymentFees.enabled': paymentFeesEnabled,
+        if (effectiveExpenseCode.isNotEmpty)
+          'accountingIntegration.paymentFees.expenseAccountCode': effectiveExpenseCode,
       });
+
+      // Re-queue fee sync if Xero
+      if (accountingProvider.value == 'xero') {
+        XeroService.retryFeeSync(tenantId);
+      }
       // The listener will automatically update the UI observables.
     } catch (e) {
       log("Error updating accounting settings: $e");

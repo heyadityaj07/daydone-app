@@ -4,6 +4,7 @@ import 'package:day_done/configure/frontfamily.dart';
 import 'package:day_done/configure/theme_helper.dart';
 import 'package:day_done/controller/owner/settings/invoice_hub_controller.dart';
 import 'package:day_done/extenstion/size_box.dart';
+import 'package:day_done/model/xero_sync_state.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -1107,6 +1108,80 @@ class InvoiceHubScreen extends GetView<InvoiceHubController> {
                     ),
                   ),
                 ),
+                if (controller.isXeroConnected) ...[
+                  8.width,
+                  Builder(
+                    builder: (context) {
+                      final invoice = controller.getInvoiceForJob(jobId);
+                      final state = deriveXeroSyncState(
+                        isXeroConnected: controller.isXeroConnected,
+                        autoSync: controller.isXeroAutoSync,
+                        invoice: invoice,
+                      );
+                      final isSyncing = controller.syncingJobIds.contains(jobId);
+                      final isAttention = state == XeroInvoiceSyncState.needsAttention;
+                      final isRetrying = state == XeroInvoiceSyncState.retrying;
+
+                      return InkWell(
+                        onTap: (isAttention || isRetrying)
+                            ? () => controller.retryOrRecoverSync(jobId)
+                            : null,
+                        borderRadius: BorderRadius.circular(6),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: state.color.withOpacity(0.1),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: state.color.withOpacity(0.3),
+                              width: 0.8,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              isSyncing
+                                  ? SizedBox(
+                                      width: 10,
+                                      height: 10,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: state.color,
+                                      ),
+                                    )
+                                  : Icon(
+                                      state.icon,
+                                      size: 11,
+                                      color: state.color,
+                                    ),
+                              4.width,
+                              Text(
+                                isSyncing ? "Syncing..." : state.label,
+                                style: outfitBold(
+                                  fontSize: 10,
+                                  color: state.color,
+                                ),
+                              ),
+                              if (isAttention) ...[
+                                4.width,
+                                Text(
+                                  "(Tap to recover)",
+                                  style: outfitRegular(
+                                    fontSize: 9,
+                                    color: state.color,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
                 const Spacer(),
                 _iconBtn(
                   context,

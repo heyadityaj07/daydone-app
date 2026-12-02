@@ -21,6 +21,7 @@ class Customer {
   final bool vatExempt;
   final String notes;
   final List<CustomerProperty> properties;
+  final bool hasActiveMaintenanceReminder;
 
   Customer({
     required this.id,
@@ -40,6 +41,7 @@ class Customer {
     this.notes = '',
     this.jobHistory = const [],
     this.properties = const [],
+    this.hasActiveMaintenanceReminder = false,
   });
 
   Customer copyWith({
@@ -54,6 +56,7 @@ class Customer {
     String? status,
     List<JobHistoryItem>? jobHistory,
     List<CustomerProperty>? properties,
+    bool? hasActiveMaintenanceReminder,
   }) {
     return Customer(
       id: id,
@@ -73,6 +76,8 @@ class Customer {
       notes: notes ?? this.notes,
       jobHistory: jobHistory ?? this.jobHistory,
       properties: properties ?? this.properties,
+      hasActiveMaintenanceReminder:
+          hasActiveMaintenanceReminder ?? this.hasActiveMaintenanceReminder,
     );
   }
 
@@ -102,6 +107,8 @@ class Customer {
       vatExempt: data['vatExempt'] ?? false,
       notes: data['notes'] ?? '',
       properties: properties,
+      hasActiveMaintenanceReminder:
+          data['hasActiveMaintenanceReminder'] ?? false,
     );
   }
 }

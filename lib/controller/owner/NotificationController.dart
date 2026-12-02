@@ -5,6 +5,7 @@ import 'package:day_done/controller/owner/main_nav_controller.dart';
 import 'package:day_done/offlinedata/sharepreferencedata.dart';
 import 'package:day_done/routes/routes.dart';
 import 'package:day_done/services/fcm_service.dart';
+import 'package:day_done/services/payment_identity_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -994,8 +995,14 @@ class NotificationController extends GetxController {
       String uid = _auth.currentUser?.uid ?? '';
 
       if (approve) {
+        final recordMap = Map<String, dynamic>.from(paymentRecords[recordIndex]);
+        if (recordMap['paymentRecordId'] == null ||
+            recordMap['paymentRecordId'].toString().isEmpty) {
+          recordMap['paymentRecordId'] =
+              PaymentIdentityService.createPaymentRecordId('pay');
+        }
         paymentRecords[recordIndex] = {
-          ...paymentRecords[recordIndex],
+          ...recordMap,
           'status': 'verified',
           'verifiedAt': Timestamp.now(),
           'verifiedBy': uid,

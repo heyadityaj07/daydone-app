@@ -3,6 +3,7 @@ import 'package:day_done/configure/theme_helper.dart';
 import 'package:day_done/controller/owner/customer/edit_customer_controller.dart';
 import 'package:day_done/controller/owner/settings/timesheet_controller.dart';
 import 'package:day_done/model/customer_model.dart';
+import 'package:day_done/routes/routes.dart';
 import 'package:day_done/views/user-customer/bottomsheet/add_new_customer.dart';
 import 'package:day_done/views/user-customer/bottomsheet/delete_customer_details.dart';
 import 'package:day_done/views/user-customer/bottomsheet/edit_customer.dart';
@@ -331,6 +332,16 @@ class UsersCustomersScreen extends GetView<CustomersController> {
             ],
           ),
 
+          // Maintenance Reminder Badge
+          if (controller.hasActiveMaintenanceReminder(customer))
+            _maintenanceReminderBadge(context, customer),
+
+          Divider(
+            color: theme.MstrokeColor,
+            height: 1,
+            thickness: 1,
+          ),
+
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -499,6 +510,55 @@ class UsersCustomersScreen extends GetView<CustomersController> {
         borderRadius: BorderRadius.circular(6),
       ),
       child: Text(status, style: outfitMedium(fontSize: 10, color: badgeColor)),
+    );
+  }
+
+  Widget _maintenanceReminderBadge(BuildContext context, Customer customer) {
+    final theme = ThemeConfig(context);
+    final badgeBg = theme.isDarkMode
+        ? const Color(0xFF1E293B)
+        : const Color(0xFFEFF6FF);
+    final badgeBorder = theme.isDarkMode
+        ? const Color(0xFF3B82F6).withValues(alpha: 0.3)
+        : const Color(0xFFDBEAFE);
+    final badgeColor = theme.isDarkMode
+        ? const Color(0xFF93C5FD)
+        : const Color(0xFF2563EB);
+
+    return InkWell(
+      onTap: () {
+        Get.toNamed(
+          Routes.customerMaintenance,
+          arguments: {'customer': customer},
+        );
+      },
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: badgeBg,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: badgeBorder),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.notifications_active_outlined,
+              size: 14,
+              color: badgeColor,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              'Maintenance Reminders Active',
+              style: outfitMedium(
+                fontSize: 12,
+                color: badgeColor,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

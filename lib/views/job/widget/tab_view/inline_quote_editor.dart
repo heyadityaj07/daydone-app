@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:day_done/configure/app_style.dart';
 import 'package:day_done/configure/color.dart';
+import 'package:day_done/configure/custom_snackbar.dart';
 import 'package:day_done/configure/theme_helper.dart';
 import 'package:day_done/controller/interactive_tour_controller.dart';
 import 'package:day_done/controller/owner/job/job_details_controller.dart';
@@ -66,6 +67,9 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
   /// Which group IDs are currently collapsed.
   final Set<String> _collapsedGroups = {};
 
+  /// Tracks tasks that should be initially expanded in the UI.
+  final Set<JobTask> _expandedTasks = {};
+
   /// Constant key for ungrouped items.
   static const String _otherItemsKey = 'Other Items';
 
@@ -113,6 +117,8 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
   @override
   void initState() {
     super.initState();
+    widget.controller.ensureTaskTemplatesListening();
+    widget.controller.ensureQuoteTemplatesListening();
     _rebuildGroups();
 
     final initialRaw = widget.controller.jobTasks.isNotEmpty
@@ -332,8 +338,10 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
   }
 
   void _addNewTask({String? groupId}) {
+    final newTask = _createEmptyTask(groupId: groupId);
     setState(() {
-      _tasks.add(_createEmptyTask(groupId: groupId));
+      _tasks.add(newTask);
+      _expandedTasks.add(newTask);
     });
     _updateTempTasks();
   }
@@ -341,7 +349,8 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
   void _removeTask(int index) {
     if (index < 0 || index >= _tasks.length) return;
     setState(() {
-      _tasks.removeAt(index);
+      final removed = _tasks.removeAt(index);
+      _expandedTasks.remove(removed);
     });
     _updateTempTasks();
   }
@@ -412,24 +421,45 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
           return Obx(() {
             final templates = widget.controller.taskTemplates;
 
-            final Set<String> categorySet = {'All Categories'};
+            bool hasUncategorized = false;
+            final Set<String> uniqueCategories = {};
             for (var t in templates) {
               final cat = (t['category'] ?? '').toString().trim();
-              if (cat.isNotEmpty) categorySet.add(cat);
+              if (cat.isEmpty) {
+                hasUncategorized = true;
+              } else {
+                uniqueCategories.add(cat);
+              }
             }
-            final categories = categorySet.toList();
+            final sortedCategories = uniqueCategories.toList()
+              ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+            final categories = [
+              'All Categories',
+              ...sortedCategories,
+              if (hasUncategorized) 'Uncategorized',
+            ];
 
+            if (!categories.contains(selectedCategory)) {
+              selectedCategory = 'All Categories';
+            }
+
+            final q = searchQuery.trim().toLowerCase();
             final filtered = templates.where((t) {
               final name = (t['name'] ?? '').toString().toLowerCase();
               final desc = (t['description'] ?? '').toString().toLowerCase();
-              final cat = (t['category'] ?? '').toString();
-              final q = searchQuery.toLowerCase();
+              final cat = (t['category'] ?? '').toString().trim();
 
               final matchesSearch =
                   q.isEmpty || name.contains(q) || desc.contains(q);
-              final matchesCat =
-                  selectedCategory == 'All Categories' ||
-                  cat == selectedCategory;
+              final bool matchesCat;
+              if (selectedCategory == 'All Categories') {
+                matchesCat = true;
+              } else if (selectedCategory == 'Uncategorized') {
+                matchesCat = cat.isEmpty;
+              } else {
+                matchesCat =
+                    cat.toLowerCase() == selectedCategory.toLowerCase();
+              }
               return matchesSearch && matchesCat;
             }).toList();
 
@@ -532,6 +562,7 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
                         8.width,
                         Expanded(
                           child: DropdownButtonFormField<String>(
+                            key: ValueKey(selectedCategory),
                             initialValue: selectedCategory,
                             isExpanded: true,
                             decoration: InputDecoration(
@@ -543,15 +574,14 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
                               ),
                               enabledBorder: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(10),
-                                borderSide: const BorderSide(
-                                  color: primary,
-                                  width: 1.5,
+                                borderSide: BorderSide(
+                                  color: theme.MstrokeColor,
                                 ),
                               ),
                               focusedBorder: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(10),
-                                borderSide: const BorderSide(
-                                  color: primary,
+                                borderSide: BorderSide(
+                                  color: pickerPrimary,
                                   width: 1.5,
                                 ),
                               ),
@@ -632,18 +662,22 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
                                 const SizedBox(height: 6),
                             itemBuilder: (_, i) {
                               final t = filtered[i];
-                              final tid = t['id'] as String? ?? i.toString();
+                              final tid = (t['id'] ?? i.toString()).toString();
                               final tname = (t['name'] ?? '').toString().trim();
                               final isSelected = selectedTemplateIds.contains(
                                 tid,
                               );
-
-                              final rawTags = t['tags'];
-                              final List<String> tags = rawTags is List
-                                  ? rawTags.map((e) => e.toString()).toList()
-                                  : rawTags is String && rawTags.isNotEmpty
-                                  ? [rawTags]
-                                  : [];
+                              final rawPrice = t['price'];
+                              final double? parsedPrice = rawPrice is num
+                                  ? rawPrice.toDouble()
+                                  : (rawPrice is String &&
+                                          rawPrice.trim().isNotEmpty)
+                                      ? double.tryParse(rawPrice.trim())
+                                      : null;
+                              final cat =
+                                  (t['category'] ?? '').toString().trim();
+                              final desc =
+                                  (t['description'] ?? '').toString().trim();
 
                               return GestureDetector(
                                 onTap: () => setDialogState(() {
@@ -688,7 +722,7 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
                                                         ),
                                                   ),
                                                 ),
-                                                if (t['price'] != null)
+                                                if (parsedPrice != null)
                                                   Container(
                                                     margin:
                                                         const EdgeInsets.only(
@@ -709,7 +743,7 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
                                                           ),
                                                     ),
                                                     child: Text(
-                                                      '£${(t['price'] as num).toStringAsFixed(2)}',
+                                                      '£${parsedPrice.toStringAsFixed(2)}',
                                                       style: const TextStyle(
                                                         color: Color(
                                                           0xFF16A34A,
@@ -722,55 +756,46 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
                                                   ),
                                               ],
                                             ),
-                                            if ((t['description'] ?? '')
-                                                .toString()
-                                                .isNotEmpty) ...[
+                                            if (desc.isNotEmpty) ...[
                                               4.height,
                                               Text(
-                                                t['description'].toString(),
+                                                desc,
                                                 style: AppStyle.tx14W4001111
                                                     .copyWith(
                                                       color:
                                                           theme.MsecondaryText,
                                                       fontSize: 12,
                                                     ),
-                                                maxLines: 2,
+                                                maxLines: 3,
                                                 overflow: TextOverflow.ellipsis,
                                               ),
                                             ],
-                                            if (tags.isNotEmpty) ...[
+                                            if (cat.isNotEmpty) ...[
                                               6.height,
-                                              Wrap(
-                                                spacing: 6,
-                                                children: tags
-                                                    .map(
-                                                      (tag) => Container(
-                                                        padding:
-                                                            const EdgeInsets.symmetric(
-                                                              horizontal: 8,
-                                                              vertical: 3,
-                                                            ),
-                                                        decoration: BoxDecoration(
-                                                          color: theme
-                                                              .MsecondaryBackground,
-                                                          borderRadius:
-                                                              BorderRadius.circular(
-                                                                6,
-                                                              ),
-                                                        ),
-                                                        child: Text(
-                                                          tag,
-                                                          style: AppStyle
-                                                              .tx14W4001111
-                                                              .copyWith(
-                                                                fontSize: 11,
-                                                                color: theme
-                                                                    .MsecondaryText,
-                                                              ),
-                                                        ),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 3,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color: theme
+                                                      .MsecondaryBackground,
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                        6,
                                                       ),
-                                                    )
-                                                    .toList(),
+                                                ),
+                                                child: Text(
+                                                  cat,
+                                                  style: AppStyle
+                                                      .tx14W4001111
+                                                      .copyWith(
+                                                        fontSize: 11,
+                                                        color: theme
+                                                            .MsecondaryText,
+                                                      ),
+                                                ),
                                               ),
                                             ],
                                           ],
@@ -780,7 +805,7 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
                                       if (isSelected)
                                         Icon(
                                           Icons.check_circle,
-                                          color: primary,
+                                          color: pickerPrimary,
                                           size: 22,
                                         )
                                       else
@@ -833,48 +858,85 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
                                                 0.0)
                                             .toDouble();
 
-                                    setState(() {
-                                      for (final id in selectedTemplateIds) {
-                                        final selected = filtered.firstWhere(
-                                          (t) => (t['id'] ?? '') == id,
-                                          orElse: () => {},
-                                        );
-                                        if (selected.isEmpty) continue;
-                                        _tasks.add(
-                                          JobTask(
-                                            name: selected['name'] ?? '',
-                                            description:
-                                                selected['description'] ?? '',
-                                            category:
-                                                (selected['category'] ?? '')
-                                                    .toString(),
-                                            price: (selected['price'] is String)
-                                                ? (double.tryParse(
-                                                        selected['price'],
-                                                      ) ??
-                                                      0.0)
-                                                : (selected['price'] as num? ??
-                                                          0.0)
-                                                      .toDouble(),
-                                            quantity: 1,
-                                            vatRate: defaultRate,
-                                          ),
-                                        );
-                                      }
+                                    final List<JobTask> newTasks = [];
+                                    for (final id in selectedTemplateIds) {
+                                      final selected = templates.firstWhere(
+                                        (t) => (t['id'] ?? '').toString() == id,
+                                        orElse: () => {},
+                                      );
+                                      if (selected.isEmpty) continue;
+                                      final rawP = selected['price'];
+                                      final double p = rawP is num
+                                          ? rawP.toDouble()
+                                          : (rawP is String &&
+                                                  rawP.trim().isNotEmpty)
+                                              ? (double.tryParse(rawP.trim()) ??
+                                                  0.0)
+                                              : 0.0;
+                                      newTasks.add(
+                                        JobTask(
+                                          name: (selected['name'] ?? '')
+                                              .toString()
+                                              .trim(),
+                                          description:
+                                              (selected['description'] ?? '')
+                                                  .toString()
+                                                  .trim(),
+                                          category: (selected['category'] ?? '')
+                                              .toString()
+                                              .trim(),
+                                          price: p,
+                                          quantity: 1.0,
+                                          completed: false,
+                                          isMandatory: false,
+                                          showLinePricing: true,
+                                          vatRate: defaultRate,
+                                          sourceTemplateId: id,
+                                        ),
+                                      );
+                                    }
 
-                                      if (_tasks.length > 1 &&
-                                          _tasks[0].name.isEmpty &&
-                                          _tasks[0].price == 0) {
-                                        _tasks.removeAt(0);
-                                      }
-                                    });
-                                    _updateTempTasks();
+                                    if (newTasks.isNotEmpty) {
+                                      setState(() {
+                                        final bool isUntouched =
+                                            _tasks.isEmpty ||
+                                            _tasks.every(
+                                              (t) =>
+                                                  t.name.trim().isEmpty &&
+                                                  t.description
+                                                      .trim()
+                                                      .isEmpty &&
+                                                  (t.price == 0.0 ||
+                                                      t.price.isNaN) &&
+                                                  (t.quantity == 1.0 ||
+                                                      t.quantity == 0.0),
+                                            );
+
+                                        if (isUntouched) {
+                                          final String? firstGroupId =
+                                              _tasks.isNotEmpty
+                                                  ? _tasks.first.groupId
+                                                  : null;
+                                          if (firstGroupId != null) {
+                                            for (var nt in newTasks) {
+                                              nt.groupId = firstGroupId;
+                                            }
+                                          }
+                                          _tasks.clear();
+                                        }
+
+                                        _tasks.addAll(newTasks);
+                                        _expandedTasks.addAll(newTasks);
+                                      });
+                                      _updateTempTasks();
+                                    }
+
                                     Navigator.of(ctx).pop();
                                   },
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: selectedTemplateIds.isEmpty
-                                  ? theme.MsecondaryBackground
-                                  : pickerPrimary,
+                              backgroundColor: const Color(0xFF2563EB),
+                              disabledBackgroundColor:
+                                  const Color(0xFFF3F4F6),
                               padding: const EdgeInsets.symmetric(vertical: 14),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(10),
@@ -887,7 +949,7 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
                                   : 'Add ${selectedTemplateIds.length} Template${selectedTemplateIds.length == 1 ? '' : 's'}',
                               style: AppStyle.tx14W4001111.copyWith(
                                 color: selectedTemplateIds.isEmpty
-                                    ? theme.MsecondaryText
+                                    ? const Color(0xFF9CA3AF)
                                     : Colors.white,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -903,6 +965,803 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
           });
         },
       ),
+    );
+  }
+
+  void _showQuoteTemplatePicker(BuildContext context, ThemeConfig theme) {
+    widget.controller.ensureQuoteTemplatesListening();
+    final isSiteVisit = widget.controller.jobData.value?.isSiteVisit == true;
+    final pickerPrimary =
+        isSiteVisit ? const Color(0xFF9333EA) : const Color(0xFF2563EB);
+    String searchQuery = '';
+    String? selectedTemplateId;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          return Obx(() {
+            final templates = widget.controller.quoteTemplates;
+            final q = searchQuery.trim().toLowerCase();
+
+            final filtered = templates.where((t) {
+              final name =
+                  (t['name'] ?? t['title'] ?? '').toString().toLowerCase();
+              final desc = (t['description'] ?? '').toString().toLowerCase();
+              return q.isEmpty || name.contains(q) || desc.contains(q);
+            }).toList();
+
+            return Dialog(
+              insetPadding: const EdgeInsets.symmetric(
+                horizontal: 20,
+                vertical: 40,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              backgroundColor: theme.McardBackground,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 20, 12, 0),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Use Quote Template',
+                                style: AppStyle.tx16W500White.copyWith(
+                                  color: theme.MprimaryText,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 16,
+                                ),
+                              ),
+                              4.height,
+                              Text(
+                                'Choose a saved group of line items to populate this quotation',
+                                style: AppStyle.tx14W4001111.copyWith(
+                                  color: theme.MsecondaryText,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          icon: Icon(Icons.close, color: theme.MsecondaryText),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                    child: TextField(
+                      onChanged: (v) => setDialogState(() => searchQuery = v),
+                      style: AppStyle.tx14W4001111.copyWith(
+                        color: theme.MprimaryText,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: 'Search templates by name or description...',
+                        hintStyle: AppStyle.tx14W4001111.copyWith(
+                          color: theme.MsecondaryText,
+                          fontSize: 13,
+                        ),
+                        prefixIcon: Icon(
+                          Icons.search,
+                          color: theme.MsecondaryText,
+                          size: 20,
+                        ),
+                        filled: true,
+                        fillColor: theme.McardBackground,
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide(color: theme.MstrokeColor),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide(
+                            color: pickerPrimary,
+                            width: 1.5,
+                          ),
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                    child: RichText(
+                      text: TextSpan(
+                        style: AppStyle.tx14W4001111.copyWith(
+                          color: theme.MsecondaryText,
+                          fontSize: 12,
+                        ),
+                        children: [
+                          const TextSpan(text: 'Total: '),
+                          TextSpan(
+                            text: '${templates.length}',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          const TextSpan(text: '   Showing: '),
+                          TextSpan(
+                            text: '${filtered.length}',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 320),
+                    child: widget.controller.isLoading.value && templates.isEmpty
+                        ? const Center(child: CircularProgressIndicator())
+                        : filtered.isEmpty
+                            ? Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(24),
+                                  child: Text(
+                                    'No quote templates found.',
+                                    style: AppStyle.tx14W4001111.copyWith(
+                                      color: theme.MsecondaryText,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : ListView.separated(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 4,
+                                ),
+                                shrinkWrap: true,
+                                itemCount: filtered.length,
+                                separatorBuilder: (_, __) =>
+                                    const SizedBox(height: 10),
+                                itemBuilder: (_, i) {
+                                  final t = filtered[i];
+                                  final tid =
+                                      (t['id'] ?? i.toString()).toString();
+                                  final tname =
+                                      (t['name'] ?? t['title'] ?? '')
+                                          .toString()
+                                          .trim();
+                                  final desc =
+                                      (t['description'] ?? '')
+                                          .toString()
+                                          .trim();
+                                  final isSelected = selectedTemplateId == tid;
+
+                                  final rawTasks =
+                                      (t['lineItems'] ?? t['tasks'] ?? [])
+                                          as List;
+                                  final rawGroups =
+                                      (t['lineItemGroups'] ?? t['groups'] ?? [])
+                                          as List;
+
+                                  final int lineItemCount = rawTasks.length;
+                                  final int groupCount = rawGroups.length;
+
+                                  final int packagesCount =
+                                      (t['packagesCount'] as num?)?.toInt() ??
+                                      rawTasks
+                                          .where(
+                                            (tk) =>
+                                                tk is Map &&
+                                                (tk['isPackage'] == true ||
+                                                    tk['packageType'] != null),
+                                          )
+                                          .length;
+                                  final int requiredCount =
+                                      (t['requiredCount'] as num?)?.toInt() ??
+                                      rawTasks
+                                          .where(
+                                            (tk) =>
+                                                tk is Map &&
+                                                tk['isRequired'] == true,
+                                          )
+                                          .length;
+                                  final int mandatoryCount =
+                                      (t['mandatoryCount'] as num?)?.toInt() ??
+                                      rawTasks
+                                          .where(
+                                            (tk) =>
+                                                tk is Map &&
+                                                tk['isMandatory'] == true,
+                                          )
+                                          .length;
+
+                                  return GestureDetector(
+                                    onTap: () => setDialogState(() {
+                                      selectedTemplateId =
+                                          isSelected ? null : tid;
+                                    }),
+                                    child: Container(
+                                      padding: const EdgeInsets.all(14),
+                                      decoration: BoxDecoration(
+                                        color: isSelected
+                                            ? pickerPrimary.withValues(
+                                                alpha: 0.05,
+                                              )
+                                            : theme.McardBackground,
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                          color: isSelected
+                                              ? pickerPrimary
+                                              : theme.MstrokeColor,
+                                          width: isSelected ? 1.5 : 1,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Row(
+                                                  children: [
+                                                    Flexible(
+                                                      child: Text(
+                                                        tname,
+                                                        style: AppStyle
+                                                            .tx14W4001111
+                                                            .copyWith(
+                                                              color: theme
+                                                                  .MprimaryText,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w700,
+                                                              fontSize: 14,
+                                                            ),
+                                                      ),
+                                                    ),
+                                                    8.width,
+                                                    Container(
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 6,
+                                                            vertical: 2,
+                                                          ),
+                                                      decoration: BoxDecoration(
+                                                        color: const Color(
+                                                          0xFFF3F4F6,
+                                                        ),
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              4,
+                                                            ),
+                                                      ),
+                                                      child: Text(
+                                                        '$lineItemCount line items',
+                                                        style: const TextStyle(
+                                                          fontSize: 10,
+                                                          color: Color(
+                                                            0xFF4B5563,
+                                                          ),
+                                                          fontWeight:
+                                                            FontWeight.w500,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    if (groupCount > 0) ...[
+                                                      6.width,
+                                                      Container(
+                                                        padding:
+                                                            const EdgeInsets.symmetric(
+                                                              horizontal: 6,
+                                                              vertical: 2,
+                                                            ),
+                                                        decoration: BoxDecoration(
+                                                          color: const Color(
+                                                            0xFFF3F4F6,
+                                                          ),
+                                                          borderRadius:
+                                                              BorderRadius.circular(
+                                                                4,
+                                                              ),
+                                                        ),
+                                                        child: Text(
+                                                          '$groupCount groups',
+                                                          style: const TextStyle(
+                                                            fontSize: 10,
+                                                            color: Color(
+                                                              0xFF4B5563,
+                                                            ),
+                                                            fontWeight:
+                                                              FontWeight.w500,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ],
+                                                ),
+                                                if (desc.isNotEmpty) ...[
+                                                  6.height,
+                                                  Text(
+                                                    desc,
+                                                    style: AppStyle
+                                                        .tx14W4001111
+                                                        .copyWith(
+                                                          color: theme
+                                                              .MsecondaryText,
+                                                          fontSize: 12,
+                                                        ),
+                                                    maxLines: 2,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
+                                                ],
+                                                if (packagesCount > 0 ||
+                                                    mandatoryCount > 0) ...[
+                                                  8.height,
+                                                  Wrap(
+                                                    spacing: 6,
+                                                    runSpacing: 4,
+                                                    children: [
+                                                      if (packagesCount > 0)
+                                                        Container(
+                                                          padding:
+                                                              const EdgeInsets.symmetric(
+                                                                horizontal: 8,
+                                                                vertical: 3,
+                                                              ),
+                                                          decoration:
+                                                              BoxDecoration(
+                                                                color:
+                                                                    const Color(
+                                                                      0xFFF3E8FF,
+                                                                    ),
+                                                                borderRadius:
+                                                                    BorderRadius.circular(
+                                                                      4,
+                                                                    ),
+                                                              ),
+                                                          child: Text(
+                                                            requiredCount > 0
+                                                                ? '$packagesCount packages · $requiredCount required'
+                                                                : '$packagesCount packages',
+                                                            style:
+                                                                const TextStyle(
+                                                                  fontSize: 11,
+                                                                  color: Color(
+                                                                    0xFF9333EA,
+                                                                  ),
+                                                                  fontWeight:
+                                                                    FontWeight
+                                                                        .w600,
+                                                                ),
+                                                          ),
+                                                        ),
+                                                      if (mandatoryCount > 0)
+                                                        Container(
+                                                          padding:
+                                                              const EdgeInsets.symmetric(
+                                                                horizontal: 8,
+                                                                vertical: 3,
+                                                              ),
+                                                          decoration:
+                                                              BoxDecoration(
+                                                                color:
+                                                                    const Color(
+                                                                      0xFFFEF3C7,
+                                                                    ),
+                                                                borderRadius:
+                                                                    BorderRadius.circular(
+                                                                      4,
+                                                                    ),
+                                                              ),
+                                                          child: Text(
+                                                            '$mandatoryCount mandatory',
+                                                            style:
+                                                                const TextStyle(
+                                                                  fontSize: 11,
+                                                                  color: Color(
+                                                                    0xFFD97706,
+                                                                  ),
+                                                                  fontWeight:
+                                                                    FontWeight
+                                                                        .w600,
+                                                                ),
+                                                          ),
+                                                        ),
+                                                    ],
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                          ),
+                                          12.width,
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 2,
+                                            ),
+                                            child: Icon(
+                                              isSelected
+                                                  ? Icons.check_circle
+                                                  : Icons.circle_outlined,
+                                              color: isSelected
+                                                  ? pickerPrimary
+                                                  : Colors.grey.shade400,
+                                              size: 22,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                  ),
+                  const Divider(height: 1),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => Navigator.of(ctx).pop(),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              side: BorderSide(color: theme.MstrokeColor),
+                            ),
+                            child: Text(
+                              'Cancel',
+                              style: AppStyle.tx14W4001111.copyWith(
+                                color: theme.MprimaryText,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                        16.width,
+                        Expanded(
+                          child: ElevatedButton(
+                            onPressed: selectedTemplateId == null
+                                ? null
+                                : () {
+                                    final selected = templates.firstWhere(
+                                      (t) =>
+                                          (t['id'] ?? '').toString() ==
+                                          selectedTemplateId,
+                                      orElse: () => {},
+                                    );
+                                    Navigator.of(ctx).pop();
+                                    if (selected.isNotEmpty) {
+                                      _applyQuoteTemplate(selected);
+                                    }
+                                  },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: pickerPrimary,
+                              disabledBackgroundColor: const Color(0xFFF3F4F6),
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              elevation: 0,
+                            ),
+                            child: Text(
+                              'Apply Template',
+                              style: AppStyle.tx14W4001111.copyWith(
+                                color: selectedTemplateId == null
+                                    ? const Color(0xFF9CA3AF)
+                                    : Colors.white,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          });
+        },
+      ),
+    );
+  }
+
+  void _applyQuoteTemplate(Map<String, dynamic> template) {
+    final rawTasks =
+        (template['lineItems'] ?? template['tasks'] ?? []) as List;
+    final rawGroups =
+        (template['lineItemGroups'] ?? template['groups'] ?? []) as List;
+    final templateName =
+        (template['name'] ?? template['title'] ?? 'Template').toString();
+
+    final defaultRate =
+        (widget.controller.getJobVatMeta()['defaultRate'] as num? ?? 0.0)
+            .toDouble();
+
+    final List<JobTask> templateTasks = [];
+    for (int i = 0; i < rawTasks.length; i++) {
+      final item = rawTasks[i];
+      if (item is! Map) continue;
+      final rawP = item['price'];
+      final double p = rawP is num
+          ? rawP.toDouble()
+          : (rawP is String && rawP.trim().isNotEmpty)
+              ? (double.tryParse(rawP.trim()) ?? 0.0)
+              : 0.0;
+      final rawQ = item['quantity'];
+      final double q = rawQ is num
+          ? rawQ.toDouble()
+          : (rawQ is String && rawQ.trim().isNotEmpty)
+              ? (double.tryParse(rawQ.trim()) ?? 1.0)
+              : 1.0;
+
+      templateTasks.add(
+        JobTask(
+          id: DateTime.now().millisecondsSinceEpoch.toString() + i.toString(),
+          name: (item['name'] ?? '').toString().trim(),
+          description: (item['description'] ?? '').toString().trim(),
+          category: (item['category'] ?? '').toString().trim(),
+          price: p,
+          quantity: q,
+          completed: false,
+          isMandatory: item['isMandatory'] == true,
+          showLinePricing: item['showLinePricing'] != false,
+          vatRate: item['vatRate'] is num
+              ? (item['vatRate'] as num).toDouble()
+              : defaultRate,
+          groupId: item['groupId']?.toString(),
+          sourceTemplateId: item['sourceTemplateId']?.toString() ??
+              (template['id'] ?? '').toString(),
+        ),
+      );
+    }
+
+    final List<LineItemGroup> templateGroups = [];
+    for (var g in rawGroups) {
+      if (g is Map) {
+        templateGroups.add(LineItemGroup.fromMap(Map<String, dynamic>.from(g)));
+      }
+    }
+
+    final bool isUntouched = _tasks.isEmpty ||
+        _tasks.every(
+          (t) =>
+              t.name.trim().isEmpty &&
+              t.description.trim().isEmpty &&
+              (t.price == 0.0 || t.price.isNaN) &&
+              (t.quantity == 1.0 || t.quantity == 0.0),
+        );
+
+    if (isUntouched) {
+      setState(() {
+        _tasks.clear();
+        _groups.clear();
+        _groups.addAll(templateGroups);
+        _tasks.addAll(templateTasks);
+        _expandedTasks.addAll(templateTasks);
+      });
+      _updateTempTasks();
+      AppSnackbar().show(
+        title: 'Success',
+        message: 'Applied quote template: $templateName',
+        type: SnackType.success,
+      );
+    } else {
+      Get.dialog(
+        AlertDialog(
+          title: const Text('Apply Quote Template'),
+          content: Text(
+            'This quote template has ${templateTasks.length} line items. Do you want to replace existing line items or append to them?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Get.back(),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () {
+                Get.back();
+                setState(() {
+                  final existingGroupIds = _groups.map((g) => g.id).toSet();
+                  for (var tg in templateGroups) {
+                    if (!existingGroupIds.contains(tg.id)) {
+                      _groups.add(tg);
+                    }
+                  }
+                  _tasks.addAll(templateTasks);
+                  _expandedTasks.addAll(templateTasks);
+                });
+                _updateTempTasks();
+                AppSnackbar().show(
+                  title: 'Success',
+                  message: 'Appended quote template: $templateName',
+                  type: SnackType.success,
+                );
+              },
+              child: const Text('Append'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                Get.back();
+                setState(() {
+                  _tasks.clear();
+                  _groups.clear();
+                  _groups.addAll(templateGroups);
+                  _tasks.addAll(templateTasks);
+                  _expandedTasks.addAll(templateTasks);
+                });
+                _updateTempTasks();
+                AppSnackbar().show(
+                  title: 'Success',
+                  message: 'Replaced with quote template: $templateName',
+                  type: SnackType.success,
+                );
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF2563EB),
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Replace'),
+            ),
+          ],
+        ),
+      );
+    }
+  }
+
+  Widget _buildUseTemplateButton(
+    BuildContext context,
+    ThemeConfig theme,
+    Color primaryColor, {
+    bool isFooter = false,
+  }) {
+    if (widget.isLocked) return const SizedBox.shrink();
+
+    return PopupMenuButton<String>(
+      color: theme.McardBackground,
+      elevation: 8,
+      offset: const Offset(0, 36),
+      position: PopupMenuPosition.under,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: theme.MstrokeColor),
+      ),
+      onSelected: (value) {
+        if (value == 'line_item_template') {
+          _showTemplatePicker(context, theme);
+        } else if (value == 'quote_template') {
+          _showQuoteTemplatePicker(context, theme);
+        }
+      },
+      itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+        PopupMenuItem<String>(
+          value: 'line_item_template',
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFDCFCE7),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Icon(
+                  Icons.description_outlined,
+                  size: 16,
+                  color: Color(0xFF16A34A),
+                ),
+              ),
+              10.width,
+              Text(
+                'Line Item Template',
+                style: AppStyle.tx14W4001111.copyWith(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: theme.MprimaryText,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const PopupMenuDivider(height: 1),
+        PopupMenuItem<String>(
+          value: 'quote_template',
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF3E8FF),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Icon(
+                  Icons.view_quilt_outlined,
+                  size: 16,
+                  color: Color(0xFF9333EA),
+                ),
+              ),
+              10.width,
+              Text(
+                'Quote Template',
+                style: AppStyle.tx14W4001111.copyWith(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: theme.MprimaryText,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+      child: isFooter
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.space_dashboard_outlined,
+                  size: 15,
+                  color: primaryColor,
+                ),
+                6.width,
+                Text(
+                  'Add from template',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: primaryColor,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                2.width,
+                Icon(
+                  Icons.keyboard_arrow_down,
+                  size: 15,
+                  color: primaryColor,
+                ),
+              ],
+            )
+          : Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 6,
+              ),
+              decoration: BoxDecoration(
+                color: const Color(0xFF2563EB),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.space_dashboard_outlined,
+                    size: 14,
+                    color: Colors.white,
+                  ),
+                  6.width,
+                  const Text(
+                    'Use Template',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  4.width,
+                  const Icon(
+                    Icons.keyboard_arrow_down,
+                    size: 16,
+                    color: Colors.white,
+                  ),
+                ],
+              ),
+            ),
     );
   }
 
@@ -979,44 +1838,8 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // Use Templates
-                    GestureDetector(
-                      onTap: () => _showTemplatePicker(context, theme),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.green.withValues(alpha: 0.08),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: Colors.green.withValues(alpha: 0.5),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.file_copy_outlined,
-                              size: 13,
-                              color: Colors.green,
-                            ),
-                            5.width,
-                            const Text(
-                              "Use Templates",
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: Colors.green,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
+                    _buildUseTemplateButton(context, theme, quotePrimaryColor),
                     8.width,
-                    // Actions Popup
                     PopupMenuButton<String>(
                       color: theme.McardBackground,
                       elevation: 8,
@@ -1441,7 +2264,7 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
                                       ? theme.MsecondaryText
                                       : const Color(
                                           0xFF9333EA,
-                                        ).withOpacity(0.7),
+                                        ).withValues(alpha: 0.7),
                                 ),
                               ),
                               if (canDelete && !widget.isLocked) ...[
@@ -1490,6 +2313,7 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
                         theme: theme,
                         isLocked: widget.isLocked,
                         controller: widget.controller,
+                        initialExpanded: _expandedTasks.contains(task),
                         onRemove: () => _removeTask(_tasks.indexOf(task)),
                         canRemove: true,
                         canDrag: _tasks.length > 1 || _groups.isNotEmpty,
@@ -1513,29 +2337,42 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
                         top: 12,
                         bottom: 16,
                       ),
-                      child: GestureDetector(
-                        onTap: () => _addNewTask(),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.add_circle_outline,
-                              size: 16,
-                              color: quotePrimaryColor,
+                      child: Wrap(
+                        spacing: 20,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          GestureDetector(
+                            onTap: () => _addNewTask(),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.add_circle_outline,
+                                  size: 16,
+                                  color: quotePrimaryColor,
+                                ),
+                                6.width,
+                                Text(
+                                  _tasks.isEmpty
+                                      ? 'Add line item'
+                                      : 'Add another line item',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: quotePrimaryColor,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
                             ),
-                            6.width,
-                            Text(
-                              _tasks.isEmpty
-                                  ? 'Add line item'
-                                  : 'Add another line item',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: quotePrimaryColor,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
+                          _buildUseTemplateButton(
+                            context,
+                            theme,
+                            quotePrimaryColor,
+                            isFooter: true,
+                          ),
+                        ],
                       ),
                     );
                   }
@@ -1677,6 +2514,7 @@ class _InlineLineItemRow extends StatefulWidget {
   final List<LineItemGroup> availableGroups;
   final bool canRemove;
   final bool canDrag;
+  final bool initialExpanded;
 
   const _InlineLineItemRow({
     required this.index,
@@ -1689,6 +2527,7 @@ class _InlineLineItemRow extends StatefulWidget {
     required this.availableGroups,
     this.canRemove = true,
     this.canDrag = true,
+    this.initialExpanded = false,
     this.groupName,
   });
 
@@ -1709,7 +2548,7 @@ class _InlineLineItemRowState extends State<_InlineLineItemRow> {
   @override
   void initState() {
     super.initState();
-    _isExpanded = widget.task.name.isEmpty;
+    _isExpanded = widget.initialExpanded || widget.task.name.isEmpty;
     _nameCtrl = TextEditingController(text: widget.task.name);
     _descCtrl = TextEditingController(text: widget.task.description);
     _categoryCtrl = TextEditingController(text: widget.task.category);
@@ -1765,6 +2604,9 @@ class _InlineLineItemRowState extends State<_InlineLineItemRow> {
   @override
   void didUpdateWidget(covariant _InlineLineItemRow oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.initialExpanded && !oldWidget.initialExpanded) {
+      _isExpanded = true;
+    }
     if (oldWidget.task != widget.task) {
       _nameCtrl.text = widget.task.name;
       _descCtrl.text = widget.task.description;
@@ -1984,7 +2826,7 @@ class _InlineLineItemRowState extends State<_InlineLineItemRow> {
                   hintText: 'e.g. Fit Socket',
                   hintStyle: TextStyle(
                     fontSize: 14,
-                    color: theme.MsecondaryText.withOpacity(0.5),
+                    color: theme.MsecondaryText.withValues(alpha: 0.5),
                   ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(8),
@@ -2021,7 +2863,7 @@ class _InlineLineItemRowState extends State<_InlineLineItemRow> {
                 hintText: 'Additional details for the quote...',
                 hintStyle: TextStyle(
                   fontSize: 14,
-                  color: theme.MsecondaryText.withOpacity(0.5),
+                  color: theme.MsecondaryText.withValues(alpha: 0.5),
                 ),
                 counterText: '${_descCtrl.text.length}/3000',
                 counterStyle: TextStyle(
@@ -2064,7 +2906,7 @@ class _InlineLineItemRowState extends State<_InlineLineItemRow> {
                 hintText: isLocked ? '' : 'e.g., End of Tenancy',
                 hintStyle: TextStyle(
                   fontSize: 14,
-                  color: theme.MsecondaryText.withOpacity(0.5),
+                  color: theme.MsecondaryText.withValues(alpha: 0.5),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
@@ -2308,7 +3150,7 @@ class _InlineLineItemRowState extends State<_InlineLineItemRow> {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.green.withOpacity(0.15),
+                        color: Colors.green.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: const Text(
@@ -2369,7 +3211,7 @@ class _InlineLineItemRowState extends State<_InlineLineItemRow> {
                       disabledBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8),
                         borderSide: BorderSide(
-                          color: theme.MstrokeColor.withOpacity(0.5),
+                          color: theme.MstrokeColor.withValues(alpha: 0.5),
                         ),
                       ),
                       fillColor: (isLocked || isExempt)

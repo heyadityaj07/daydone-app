@@ -259,6 +259,11 @@ class CustomersScreen extends GetView<CustomersController> {
                 ),
               ],
             ),
+            if (controller.hasActiveMaintenanceReminder(customer))
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: _maintenanceReminderBadge(customer, theme),
+              ),
             const SizedBox(height: 16),
             Row(
               children: [
@@ -385,6 +390,45 @@ class CustomersScreen extends GetView<CustomersController> {
           Text(
             label,
             style: outfitRegular(fontSize: 11, color: theme.MsecondaryText),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _maintenanceReminderBadge(Customer customer, ThemeConfig theme) {
+    final badgeBg = theme.isDarkMode
+        ? const Color(0xFF1E293B)
+        : const Color(0xFFEFF6FF);
+    final badgeBorder = theme.isDarkMode
+        ? const Color(0xFF3B82F6).withValues(alpha: 0.3)
+        : const Color(0xFFDBEAFE);
+    final badgeColor = theme.isDarkMode
+        ? const Color(0xFF93C5FD)
+        : const Color(0xFF2563EB);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: badgeBg,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: badgeBorder),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.notifications_active_outlined,
+            size: 14,
+            color: badgeColor,
+          ),
+          const SizedBox(width: 6),
+          Text(
+            'Maintenance Reminders Active',
+            style: outfitMedium(
+              fontSize: 12,
+              color: badgeColor,
+            ),
           ),
         ],
       ),
