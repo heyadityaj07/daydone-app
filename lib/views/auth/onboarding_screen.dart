@@ -38,7 +38,6 @@ class OnboardingScreen extends GetView<OnboardingController> {
             children: [
               PageView.builder(
                 controller: controller.pageController,
-                physics: const NeverScrollableScrollPhysics(),
                 itemCount: controller.pages.length,
                 onPageChanged: controller.changePage,
                 itemBuilder: (context, index) {

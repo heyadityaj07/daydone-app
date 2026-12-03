@@ -7,6 +7,22 @@ double _parseToDouble(dynamic value, {double defaultValue = 0.0}) {
   return defaultValue;
 }
 
+bool _parseToBool(dynamic value, {bool defaultValue = false}) {
+  if (value == null) return defaultValue;
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+  if (value is String) {
+    final normalized = value.trim().toLowerCase();
+    if (normalized == 'true' || normalized == '1' || normalized == 'yes') {
+      return true;
+    }
+    if (normalized == 'false' || normalized == '0' || normalized == 'no') {
+      return false;
+    }
+  }
+  return defaultValue;
+}
+
 class JobTask {
   String? id;
   String name;
@@ -55,7 +71,7 @@ class JobTask {
       category: data['category'] ?? '',
       quantity: _parseToDouble(data['quantity'], defaultValue: 1.0),
       price: _parseToDouble(data['price']),
-      completed: data['completed'] ?? false,
+      completed: _parseToBool(data['completed']),
       jobId: data['jobId'],
       tenantId: data['tenantId'],
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
@@ -67,9 +83,11 @@ class JobTask {
               data.containsKey('vat_rate')
           ? _parseToDouble(data['vatRate'] ?? data['vat'] ?? data['vat_rate'])
           : null,
-      isMandatory: data['isMandatory'] ?? false,
-      showLinePricing: data['showLinePricing'] ?? true,
-      order: data['order'] ?? 0,
+      isMandatory: _parseToBool(data['isMandatory']),
+      showLinePricing: _parseToBool(data['showLinePricing'], defaultValue: true),
+      order: data['order'] is num
+          ? (data['order'] as num).toInt()
+          : int.tryParse(data['order']?.toString() ?? '') ?? 0,
       groupId: (data['groupId'] ?? '').toString().trim().isEmpty
           ? null
           : data['groupId'].toString().trim(),

@@ -633,7 +633,9 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
               ) {
                 final dateStr = controller.getOccurrenceDateStr(occ) ?? '';
                 final status = (occ['lifecycleStatus'] ?? occ['status'] ?? 'pending').toString().toLowerCase();
-                final isSkipped = status == 'skipped';
+                final isSkipped =
+                    status == 'skipped' ||
+                    (dateStr.isNotEmpty && fresh.isServiceSkipped(dateStr));
                 final parsedDate = DateTime.tryParse(dateStr);
                 final dateDisplay = parsedDate != null
                     ? DateFormat('d MMM yyyy').format(parsedDate)
@@ -1009,7 +1011,18 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
                         itemBuilder: (context, idx) {
                           final date = occurrences[idx];
                           final dateStr = DateFormat('yyyy-MM-dd').format(date);
-                          final isSkipped = fresh.isServiceSkipped(dateStr);
+                          final reminders = controller.programmeReminders[fresh.id];
+                          final matchingRem = reminders?.firstWhereOrNull(
+                            (r) => controller.getOccurrenceDateStr(r) == dateStr,
+                          );
+                          final remStatus = (matchingRem?['lifecycleStatus'] ??
+                                  matchingRem?['status'] ??
+                                  '')
+                              .toString()
+                              .toLowerCase();
+                          final isSkipped =
+                              fresh.isServiceSkipped(dateStr) ||
+                              remStatus == 'skipped';
                           final display = DateFormat(
                             'd MMMM yyyy',
                           ).format(date);

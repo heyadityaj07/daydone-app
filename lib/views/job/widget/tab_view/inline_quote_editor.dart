@@ -114,6 +114,49 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
     }
   }
 
+  static bool _parseBool(dynamic value, {bool defaultValue = false}) {
+    if (value == null) return defaultValue;
+    if (value is bool) return value;
+    if (value is num) return value != 0;
+    if (value is String) {
+      final normalized = value.trim().toLowerCase();
+      if (normalized == 'true' || normalized == '1' || normalized == 'yes') {
+        return true;
+      }
+      if (normalized == 'false' || normalized == '0' || normalized == 'no') {
+        return false;
+      }
+    }
+    return defaultValue;
+  }
+
+  static double _parseDouble(dynamic value, {double defaultValue = 0.0}) {
+    if (value == null) return defaultValue;
+    if (value is num) return value.toDouble();
+    if (value is String) return double.tryParse(value.trim()) ?? defaultValue;
+    return defaultValue;
+  }
+
+  JobTask _taskFromMap(Map<String, dynamic> map) {
+    final groupStr = (map['groupId'] ?? '').toString().trim();
+    return JobTask(
+      id: map['id']?.toString(),
+      name: (map['name'] ?? '').toString(),
+      description: (map['description'] ?? '').toString(),
+      category: (map['category'] ?? '').toString(),
+      quantity: _parseDouble(map['quantity'], defaultValue: 1.0),
+      price: _parseDouble(map['price']),
+      completed: _parseBool(map['completed']),
+      vatRate: _lineVatRate(map),
+      isMandatory: _parseBool(map['isMandatory']),
+      showLinePricing: _parseBool(map['showLinePricing']),
+      groupId: groupStr.isEmpty ? null : groupStr,
+      sourceTemplateId: (map['sourceTemplateId'] ?? '').toString().trim().isEmpty
+          ? null
+          : map['sourceTemplateId'].toString().trim(),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -129,25 +172,7 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
                   .toList() ??
               []);
 
-    final mapped = initialRaw.map((map) {
-      return JobTask(
-        id: map['id'],
-        name: map['name'] ?? '',
-        description: map['description'] ?? '',
-        category: (map['category'] ?? '').toString(),
-        quantity: (map['quantity'] as num? ?? 1).toDouble(),
-        price: (map['price'] is String)
-            ? (double.tryParse(map['price']) ?? 0.0)
-            : (map['price'] as num? ?? 0.0).toDouble(),
-        completed: map['completed'] ?? false,
-        vatRate: _lineVatRate(map),
-        isMandatory: map['isMandatory'] ?? false,
-        showLinePricing: map['showLinePricing'] ?? false,
-        groupId: (map['groupId'] ?? '').toString().trim().isEmpty
-            ? null
-            : map['groupId'].toString().trim(),
-      );
-    }).toList();
+    final mapped = initialRaw.map(_taskFromMap).toList();
     final deduplicated = _deduplicateJobTasks(mapped);
     if (deduplicated.isEmpty && !widget.isLocked) {
       _tasks = [_createEmptyTask()];
@@ -271,25 +296,7 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
     if ((tasksDiffer || groupsChanged) &&
         !_hasUserEdited &&
         !widget.controller.isSavingTasks.value) {
-      final mapped = widget.controller.jobTasks.map((map) {
-        return JobTask(
-          id: map['id'],
-          name: map['name'] ?? '',
-          description: map['description'] ?? '',
-          category: (map['category'] ?? '').toString(),
-          quantity: (map['quantity'] as num? ?? 1).toDouble(),
-          price: (map['price'] is String)
-              ? (double.tryParse(map['price']) ?? 0.0)
-              : (map['price'] as num? ?? 0.0).toDouble(),
-          completed: map['completed'] ?? false,
-          vatRate: _lineVatRate(map),
-          isMandatory: map['isMandatory'] ?? false,
-          showLinePricing: map['showLinePricing'] ?? false,
-          groupId: (map['groupId'] ?? '').toString().trim().isEmpty
-              ? null
-              : map['groupId'].toString().trim(),
-        );
-      }).toList();
+      final mapped = widget.controller.jobTasks.map(_taskFromMap).toList();
 
       _rebuildGroups();
       final deduplicated = _deduplicateJobTasks(mapped);

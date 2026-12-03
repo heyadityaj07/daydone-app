@@ -951,9 +951,11 @@ class CustomerMaintenanceController extends GetxController {
         final status = (occ['lifecycleStatus'] ?? occ['status'] ?? 'pending')
             .toString()
             .toLowerCase();
-        if (status != 'pending') return false;
         final dueDateStr = getOccurrenceDateStr(occ);
         if (dueDateStr == null) return false;
+        if (status != 'pending' || programme.isServiceSkipped(dueDateStr)) {
+          return false;
+        }
         return dueDateStr.compareTo(todayStr) >= 0;
       }).toList();
 
@@ -987,9 +989,12 @@ class CustomerMaintenanceController extends GetxController {
     }
 
     // Dynamic fallback if reminders are not materialized in Firestore yet
-    final upcomingDates = getUpcomingOccurrences(programme, count: 1);
-    if (upcomingDates.isNotEmpty) {
-      return DateFormat('d MMM yyyy').format(upcomingDates.first);
+    final upcomingDates = getUpcomingOccurrences(programme, count: 12);
+    final nextNonSkipped = upcomingDates.firstWhereOrNull(
+      (d) => !programme.isServiceSkipped(DateFormat('yyyy-MM-dd').format(d)),
+    );
+    if (nextNonSkipped != null) {
+      return DateFormat('d MMM yyyy').format(nextNonSkipped);
     }
 
     if (programme.dueDate != null) {
@@ -1193,6 +1198,20 @@ class CustomerMaintenanceController extends GetxController {
     final idx = programmes.indexWhere((p) => p.id == programme.id);
     if (idx != -1) {
       programmes[idx] = updated;
+    }
+
+    final reminders = programmeReminders[programme.id];
+    if (reminders != null && reminders.isNotEmpty) {
+      bool changed = false;
+      for (final occ in reminders) {
+        if (getOccurrenceDateStr(occ) == dateStr) {
+          occ['lifecycleStatus'] = isSkipped ? 'pending' : 'skipped';
+          changed = true;
+        }
+      }
+      if (changed) {
+        programmeReminders.refresh();
+      }
     }
 
     try {
