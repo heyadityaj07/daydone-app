@@ -464,7 +464,7 @@ class PaymentTabView extends StatelessWidget {
                 ),
                 6.height,
                 _statusChip(
-                  c.getStatusLabel(job.paymentStatus),
+                  job.displayPaymentStatus,
                   c.getPaymentStatusColor(job.paymentStatus),
                 ),
               ],
@@ -1054,7 +1054,7 @@ class PaymentTabView extends StatelessWidget {
                                           : (xeroSyncStatus == 'failed'
                                               ? Colors.red
                                               : Colors.blue))
-                                      .withOpacity(0.1),
+                                      .withValues(alpha: 0.1),
                                   borderRadius: BorderRadius.circular(6),
                                   border: Border.all(
                                     color: (xeroSyncStatus == 'synced'
@@ -1062,7 +1062,7 @@ class PaymentTabView extends StatelessWidget {
                                             : (xeroSyncStatus == 'failed'
                                                 ? Colors.red
                                                 : Colors.blue))
-                                        .withOpacity(0.3),
+                                        .withValues(alpha: 0.3),
                                     width: 0.8,
                                   ),
                                 ),

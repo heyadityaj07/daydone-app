@@ -673,7 +673,6 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
                       ),
                       // Web behaviour: skipped dates show NO button in the
                       // card — only the orange "Skipped" label is shown.
-                      // "Unskip" is available in the "View all upcoming" modal.
                       if (!isSkipped)
                         OutlinedButton(
                           onPressed: () =>
@@ -830,9 +829,9 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
     MaintenanceProgrammeModel programme,
     String dateStr,
   ) async {
+    if (programme.isServiceSkipped(dateStr)) return;
     final theme = ThemeConfig(context);
-    final isSkipped = programme.isServiceSkipped(dateStr);
-    final actionLabel = isSkipped ? 'Unskip service' : 'Skip service';
+    const actionLabel = 'Skip service';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -861,7 +860,7 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
                 const SizedBox(width: 16),
                 Expanded(
                   child: Text(
-                    isSkipped ? 'Unskip this service?' : 'Skip this service?',
+                    'Skip this service?',
                     style: outfitBold(fontSize: 20, color: theme.MprimaryText),
                   ),
                 ),
@@ -874,9 +873,7 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
             ),
             const SizedBox(height: 20),
             Text(
-              isSkipped
-                  ? 'This service will be restored and its reminder will be sent as scheduled.'
-                  : 'This service will not send a reminder, but the maintenance programme will continue with the next scheduled service.',
+              'This service will not send a reminder, but the maintenance programme will continue with the next scheduled service.',
               style: outfitRegular(
                 fontSize: 16,
                 color: theme.MsecondaryText,
@@ -1054,35 +1051,7 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
                                   ),
                                 ],
                               ),
-                              if (isSkipped)
-                                OutlinedButton(
-                                  onPressed: () => _confirmSkipService(
-                                    context,
-                                    fresh,
-                                    dateStr,
-                                  ),
-                                  style: OutlinedButton.styleFrom(
-                                    side: BorderSide(color: Colors.orange),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                      vertical: 8,
-                                    ),
-                                    minimumSize: Size.zero,
-                                    tapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                  ),
-                                  child: Text(
-                                    'Unskip',
-                                    style: outfitMedium(
-                                      fontSize: 12,
-                                      color: Colors.orange,
-                                    ),
-                                  ),
-                                )
-                              else
+                              if (!isSkipped)
                                 OutlinedButton(
                                   onPressed: () => _confirmSkipService(
                                     context,

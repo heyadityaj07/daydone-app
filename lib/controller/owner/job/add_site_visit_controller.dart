@@ -270,7 +270,7 @@ class AddSiteVisitController extends GetxController {
           'jobType': 'site_visit',
           'type': 'site_visit',
           'status': 'Site Visit',
-          'paymentStatus': 'unpaid',
+          'paymentStatus': 'pending',
           'scheduledAt': Timestamp.fromDate(schedAt),
           'scheduledTime': noTimeRequired.value ? '' : DateFormat('HH:mm').format(schedAt),
           'noTimeRequired': noTimeRequired.value,

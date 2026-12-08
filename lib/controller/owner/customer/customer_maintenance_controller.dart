@@ -1185,12 +1185,10 @@ class CustomerMaintenanceController extends GetxController {
     String dateStr,
   ) async {
     final currentSkipped = List<String>.from(programme.skippedDates);
-    final bool isSkipped = currentSkipped.contains(dateStr);
-    if (isSkipped) {
-      currentSkipped.remove(dateStr);
-    } else {
-      currentSkipped.add(dateStr);
+    if (currentSkipped.contains(dateStr)) {
+      return;
     }
+    currentSkipped.add(dateStr);
 
     final newRaw = Map<String, dynamic>.from(programme.rawData);
     newRaw['skippedDates'] = currentSkipped;
@@ -1201,17 +1199,57 @@ class CustomerMaintenanceController extends GetxController {
     }
 
     final reminders = programmeReminders[programme.id];
+    final List<String> matchingReminderIds = [];
     if (reminders != null && reminders.isNotEmpty) {
       bool changed = false;
       for (final occ in reminders) {
         if (getOccurrenceDateStr(occ) == dateStr) {
-          occ['lifecycleStatus'] = isSkipped ? 'pending' : 'skipped';
+          occ['lifecycleStatus'] = 'skipped';
+          occ['status'] = 'skipped';
+          final remId = occ['id']?.toString();
+          if (remId != null && remId.isNotEmpty) {
+            matchingReminderIds.add(remId);
+          }
           changed = true;
         }
       }
       if (changed) {
         programmeReminders.refresh();
       }
+    }
+
+    // Update matching maintenanceReminders docs in Firestore so web stays in sync
+    try {
+      if (matchingReminderIds.isEmpty) {
+        final fetched = await fetchRemindersForProgramme(
+          programme.id,
+          silent: true,
+        );
+        for (final occ in fetched) {
+          if (getOccurrenceDateStr(occ) == dateStr) {
+            occ['lifecycleStatus'] = 'skipped';
+            occ['status'] = 'skipped';
+            final remId = occ['id']?.toString();
+            if (remId != null && remId.isNotEmpty) {
+              matchingReminderIds.add(remId);
+            }
+          }
+        }
+        if (matchingReminderIds.isNotEmpty) {
+          programmeReminders.refresh();
+        }
+      }
+
+      for (final remId in matchingReminderIds) {
+        await _firestore.collection('maintenanceReminders').doc(remId).update({
+          'lifecycleStatus': 'skipped',
+          'status': 'skipped',
+          'skippedAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
+    } catch (e) {
+      debugPrint('Error updating maintenanceReminders on skip: $e');
     }
 
     try {
@@ -1234,10 +1272,8 @@ class CustomerMaintenanceController extends GetxController {
     } catch (_) {}
 
     AppSnackbar().show(
-      title: isSkipped ? 'Service Restored' : 'Service Skipped',
-      message: isSkipped
-          ? 'Service on $dateStr is scheduled again.'
-          : 'Service on $dateStr marked as skipped.',
+      title: 'Service Skipped',
+      message: 'Service on $dateStr marked as skipped.',
       type: SnackType.info,
     );
   }

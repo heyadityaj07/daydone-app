@@ -62,19 +62,26 @@ class _XeroPaymentAccountsSheetState extends State<XeroPaymentAccountsSheet> {
         final savedId = _profileController.accountingPaymentAccountId.value;
 
         XeroAccount? matched;
-        if (savedId.isNotEmpty) {
-          matched = _paymentAccounts.firstWhereOrNull((a) => a.accountId == savedId);
-        }
-        if (matched == null && savedCode.isNotEmpty) {
+        if (savedCode.isNotEmpty) {
           matched = _paymentAccounts.firstWhereOrNull(
-            (a) => (a.code.isNotEmpty && a.code == savedCode) || a.accountId == savedCode,
+            (a) =>
+                (a.code.isNotEmpty && a.code == savedCode) ||
+                a.accountId == savedCode,
           );
+        }
+        if (matched == null && savedId.isNotEmpty) {
+          matched =
+              _paymentAccounts.firstWhereOrNull((a) => a.accountId == savedId);
         }
         if (matched == null && _paymentAccounts.length == 1) {
           matched = _paymentAccounts.first;
         }
 
-        _selectedPaymentAccountId = matched?.accountId;
+        _selectedPaymentAccountId = matched != null
+            ? (matched.accountId.isNotEmpty
+                ? matched.accountId
+                : (matched.code.isNotEmpty ? matched.code : matched.name))
+            : null;
 
         _selectedExpenseCode = res.selectedExpenseAccountCode ??
             _profileController.accountingExpenseAccountCode.value;
@@ -112,7 +119,11 @@ class _XeroPaymentAccountsSheetState extends State<XeroPaymentAccountsSheet> {
     }
 
     final selectedAcc = _paymentAccounts.firstWhereOrNull(
-      (a) => a.accountId == _selectedPaymentAccountId,
+      (a) =>
+          (a.accountId.isNotEmpty
+              ? a.accountId
+              : (a.code.isNotEmpty ? a.code : a.name)) ==
+          _selectedPaymentAccountId,
     );
     final paymentCode = (selectedAcc != null && selectedAcc.code.isNotEmpty)
         ? selectedAcc.code
@@ -129,8 +140,10 @@ class _XeroPaymentAccountsSheetState extends State<XeroPaymentAccountsSheet> {
         paymentAccountName: paymentAccountName,
       );
 
-      // Trigger fee sync re-queue if fees enabled
-      await XeroService.retryFeeSync(tenantId);
+      // Best-effort fee sync re-queue if fees enabled
+      try {
+        await XeroService.retryFeeSync(tenantId);
+      } catch (_) {}
 
       if (mounted) {
         Get.back();
@@ -289,8 +302,11 @@ class _XeroPaymentAccountsSheetState extends State<XeroPaymentAccountsSheet> {
                 ),
                 8.height,
                 ..._paymentAccounts.map((acc) {
+                  final String radioValue = acc.accountId.isNotEmpty
+                      ? acc.accountId
+                      : (acc.code.isNotEmpty ? acc.code : acc.name);
                   final bool isSelected =
-                      _selectedPaymentAccountId == acc.accountId;
+                      _selectedPaymentAccountId == radioValue;
                   final String displayName = acc.code.isNotEmpty
                       ? '${acc.code} — ${acc.name}'
                       : acc.name;
@@ -307,7 +323,7 @@ class _XeroPaymentAccountsSheetState extends State<XeroPaymentAccountsSheet> {
                       ),
                     ),
                     child: RadioListTile<String>(
-                      value: acc.accountId,
+                      value: radioValue,
                       groupValue: _selectedPaymentAccountId,
                       activeColor: primary,
                       onChanged: (val) {

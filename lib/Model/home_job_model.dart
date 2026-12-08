@@ -139,7 +139,7 @@ class HomeJobModel {
     this.updatedAt,
     this.invoiceSentAt,
     this.status = 'pending',
-    this.paymentStatus = 'unpaid',
+    this.paymentStatus = 'pending',
     this.paymentTerms = '',
     this.totalAmount = 0.0,
     this.amountPaid = 0.0,
@@ -214,6 +214,21 @@ class HomeJobModel {
     this.origin,
     this.convertedFromSiteVisit = false,
   });
+
+  /// Returns a web-consistent display label for [paymentStatus], mapping
+  /// legacy or unset `'unpaid'` values to `'Pending'`.
+  String get displayPaymentStatus {
+    final normalized = paymentStatus.trim().toLowerCase();
+    if (normalized.isEmpty ||
+        normalized == 'unpaid' ||
+        normalized == 'pending') {
+      return 'Pending';
+    }
+    if (normalized == 'paid') return 'Paid';
+    if (normalized == 'partial') return 'Partial';
+    if (normalized == 'overdue') return 'Overdue';
+    return normalized[0].toUpperCase() + normalized.substring(1);
+  }
 
   static double _parseDouble(dynamic value, {double fallback = 0.0}) {
     if (value == null) return fallback;
@@ -330,7 +345,7 @@ class HomeJobModel {
       updatedAt: _parseDate(data['updatedAt']),
       invoiceSentAt: _parseDate(data['invoiceSentAt']),
       status: data['status'] ?? 'pending',
-      paymentStatus: data['paymentStatus'] ?? 'unpaid',
+      paymentStatus: data['paymentStatus'] ?? 'pending',
       paymentTerms: data['paymentTerms'] == 'total'
           ? 'due_on_completion'
           : (data['paymentTerms'] ?? ''),

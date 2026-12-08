@@ -23,7 +23,9 @@ class XeroAccount {
     return XeroAccount(
       code: map['code']?.toString() ?? '',
       name: map['name']?.toString() ?? '',
-      accountId: map['accountId']?.toString() ?? '',
+      accountId: (map['accountId'] ?? map['accountID'] ?? map['AccountID'] ?? map['id'])
+              ?.toString() ??
+          '',
       type: map['type']?.toString() ?? '',
       status: map['status']?.toString() ?? '',
       enablePaymentsToAccount: map['enablePaymentsToAccount'] == true,

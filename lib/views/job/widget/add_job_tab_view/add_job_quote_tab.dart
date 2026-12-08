@@ -750,10 +750,68 @@ class AddJobQuoteTab extends GetView<AddJobController> {
                                 ),
                               ),
                             ),
-                            GestureDetector(
-                              onTap: () {
-                                Get.toNamed(Routes.manageTaskTemplates);
+                            PopupMenuButton<String>(
+                              color: theme.McardBackground,
+                              elevation: 8,
+                              offset: const Offset(0, 36),
+                              position: PopupMenuPosition.under,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                side: BorderSide(color: theme.MstrokeColor),
+                              ),
+                              onSelected: (value) {
+                                if (value == 'manage_line_item_templates') {
+                                  Get.toNamed(Routes.manageTaskTemplates);
+                                } else if (value == 'manage_quote_templates') {
+                                  Get.toNamed(Routes.manageQuoteTemplates);
+                                }
                               },
+                              itemBuilder: (BuildContext context) =>
+                                  <PopupMenuEntry<String>>[
+                                PopupMenuItem<String>(
+                                  value: 'manage_line_item_templates',
+                                  child: Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.description_outlined,
+                                        size: 16,
+                                        color: Color(0xFF16A34A),
+                                      ),
+                                      8.width,
+                                      Text(
+                                        'Manage Line Item Templates',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: theme.MprimaryText,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const PopupMenuDivider(height: 1),
+                                PopupMenuItem<String>(
+                                  value: 'manage_quote_templates',
+                                  child: Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.view_quilt_outlined,
+                                        size: 16,
+                                        color: Color(0xFF9333EA),
+                                      ),
+                                      8.width,
+                                      Text(
+                                        'Manage Quote Templates',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: theme.MprimaryText,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 10,
@@ -780,6 +838,12 @@ class AddJobQuoteTab extends GetView<AddJobController> {
                                         color: Colors.blue,
                                         fontWeight: FontWeight.w600,
                                       ),
+                                    ),
+                                    2.width,
+                                    const Icon(
+                                      Icons.keyboard_arrow_down,
+                                      size: 14,
+                                      color: Colors.blue,
                                     ),
                                   ],
                                 ),

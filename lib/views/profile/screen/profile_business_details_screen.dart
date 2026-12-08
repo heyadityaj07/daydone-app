@@ -770,15 +770,16 @@ class ProfileBusinessDetailsScreen extends GetView<EditProfileController> {
                                     backgroundColor: Colors.transparent,
                                   );
                                 },
-                                child: Builder(
-                                  builder: (context) {
-                                    final bool isConfigured = controller.accountingPaymentAccountCode.value.isNotEmpty ||
-                                        controller.accountingPaymentAccountId.value.isNotEmpty;
-                                    final String accountLabel = controller.accountingPaymentAccountName.value.isNotEmpty
-                                        ? controller.accountingPaymentAccountName.value
-                                        : (controller.accountingPaymentAccountCode.value.isNotEmpty
-                                            ? controller.accountingPaymentAccountCode.value
-                                            : "Not configured");
+                                child: Obx(() {
+                                    final code = controller.accountingPaymentAccountCode.value;
+                                    final accId = controller.accountingPaymentAccountId.value;
+                                    final name = controller.accountingPaymentAccountName.value;
+                                    final bool isConfigured = code.isNotEmpty || accId.isNotEmpty;
+                                    final String accountLabel = name.isNotEmpty
+                                        ? (code.isNotEmpty && code != accId
+                                            ? "$code — $name"
+                                            : name)
+                                        : (code.isNotEmpty ? code : "Not configured");
                                     return Container(
                                       margin: const EdgeInsets.only(bottom: 8),
                                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),

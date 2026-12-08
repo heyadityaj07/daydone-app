@@ -150,23 +150,10 @@ class JobsScreen extends GetView<JobsController> {
                         child: Row(
                           children: [
                             Obx(() {
-                              final hasUnsynced = controller.allJobs.any(
-                                (j) =>
-                                    j.status.toLowerCase() == 'completed' &&
-                                    j.accountingSync?['synced'] != true &&
-                                    j.syncToAccounting != false,
-                              );
+                              final unsyncedCount =
+                                  controller.unsyncedCompletedJobs.length;
                               if (controller.isAccountingConnected &&
-                                  hasUnsynced) {
-                                final unsyncedCount = controller.allJobs
-                                    .where(
-                                      (j) =>
-                                          j.status.toLowerCase() ==
-                                              'completed' &&
-                                          j.accountingSync?['synced'] != true &&
-                                          j.syncToAccounting != false,
-                                    )
-                                    .length;
+                                  unsyncedCount > 0) {
                                 return Padding(
                                   padding: const EdgeInsets.only(right: 8),
                                   child: GestureDetector(
@@ -1424,12 +1411,12 @@ class JobCard extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: job.isSiteVisit
-            ? const Color(0xFF9333EA).withOpacity(0.02)
+            ? const Color(0xFF9333EA).withValues(alpha: 0.02)
             : null,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
           color: job.isSiteVisit
-              ? const Color(0xFF9333EA).withOpacity(0.3)
+              ? const Color(0xFF9333EA).withValues(alpha: 0.3)
               : theme.MstrokeColor,
           width: 1,
         ),
@@ -1480,7 +1467,7 @@ class JobCard extends StatelessWidget {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: statusColor.withOpacity(0.12),
+                          color: statusColor.withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Text(
@@ -1505,7 +1492,7 @@ class JobCard extends StatelessWidget {
                                   controller.deleteJob(job),
                               child: Icon(
                                 Icons.delete_outline,
-                                color: errorRed.withOpacity(0.7),
+                                color: errorRed.withValues(alpha: 0.7),
                                 size: 20,
                               ),
                             ),
@@ -1546,7 +1533,7 @@ class JobCard extends StatelessWidget {
                               vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: Colors.green.withOpacity(0.1),
+                              color: Colors.green.withValues(alpha: 0.1),
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: const Row(
@@ -1584,7 +1571,7 @@ class JobCard extends StatelessWidget {
                                 vertical: 4,
                               ),
                               decoration: BoxDecoration(
-                                color: color.withOpacity(0.1),
+                                color: color.withValues(alpha: 0.1),
                                 borderRadius: BorderRadius.circular(12),
                               ),
                               child: Row(
@@ -1628,7 +1615,7 @@ class JobCard extends StatelessWidget {
                               vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: Colors.green.withOpacity(0.1),
+                              color: Colors.green.withValues(alpha: 0.1),
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: const Row(
@@ -1662,7 +1649,7 @@ class JobCard extends StatelessWidget {
                                 vertical: 4,
                               ),
                               decoration: BoxDecoration(
-                                color: Colors.purple.withOpacity(0.1),
+                                color: Colors.purple.withValues(alpha: 0.1),
                                 borderRadius: BorderRadius.circular(12),
                               ),
                               child: Row(
@@ -1747,10 +1734,10 @@ class JobCard extends StatelessWidget {
                   margin: const EdgeInsets.only(top: 10, bottom: 4),
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: (isExhausted ? Colors.amber : Colors.red).withOpacity(0.08),
+                    color: (isExhausted ? Colors.amber : Colors.red).withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
-                      color: (isExhausted ? Colors.amber : Colors.red).withOpacity(0.2),
+                      color: (isExhausted ? Colors.amber : Colors.red).withValues(alpha: 0.2),
                     ),
                   ),
                   child: Row(
@@ -1905,7 +1892,7 @@ class JobCard extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  job.paymentStatus.capitalizeFirst ?? job.paymentStatus,
+                  job.displayPaymentStatus,
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w500,
@@ -2080,7 +2067,7 @@ class JobCard extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 12),
               decoration: BoxDecoration(
                 color: job.isSiteVisit
-                    ? const Color(0xFF9333EA).withOpacity(0.08)
+                    ? const Color(0xFF9333EA).withValues(alpha: 0.08)
                     : theme.MsecondaryBackground,
                 borderRadius: BorderRadius.circular(12),
               ),
@@ -2157,7 +2144,7 @@ class JobCard extends StatelessWidget {
 //                   vertical: 4,
 //                 ),
 //                 decoration: BoxDecoration(
-//                   color: statusColor.withOpacity(0.15),
+//                   color: statusColor.withValues(alpha: 0.15),
 //                   borderRadius: BorderRadius.circular(20),
 //                 ),
 //                 child: Text(
@@ -2254,7 +2241,7 @@ class DraftCard extends StatelessWidget {
             ? null
             : [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.03),
+                  color: Colors.black.withValues(alpha: 0.03),
                   blurRadius: 10,
                   offset: const Offset(0, 4),
                 ),
@@ -2304,12 +2291,12 @@ class DraftCard extends StatelessWidget {
                         ),
                         decoration: BoxDecoration(
                           color: isDark
-                              ? Colors.amber.withOpacity(0.12)
+                              ? Colors.amber.withValues(alpha: 0.12)
                               : Colors.amber.shade50,
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(
                             color: isDark
-                                ? Colors.amber.withOpacity(0.25)
+                                ? Colors.amber.withValues(alpha: 0.25)
                                 : Colors.amber.shade200,
                           ),
                         ),
@@ -2331,7 +2318,7 @@ class DraftCard extends StatelessWidget {
                           padding: const EdgeInsets.all(6),
                           decoration: BoxDecoration(
                             color: isDark
-                                ? Colors.red.withOpacity(0.1)
+                                ? Colors.red.withValues(alpha: 0.1)
                                 : Colors.red.shade50,
                             borderRadius: BorderRadius.circular(8),
                           ),

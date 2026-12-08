@@ -67,6 +67,7 @@ import 'package:day_done/views/job/screen/EditJobScreen.dart';
 import 'package:day_done/views/job/screen/add_job_screen.dart';
 import 'package:day_done/views/job/screen/job_details_screen.dart';
 import 'package:day_done/views/job/screen/jobs_screen.dart';
+import 'package:day_done/views/job/screen/manage_quote_templates_view.dart';
 import 'package:day_done/views/job/screen/manage_task_templates_view.dart';
 import 'package:day_done/views/job/screen/my_jobs_screen.dart';
 import 'package:day_done/views/legal/privacy_policy_screen.dart';
@@ -155,6 +156,7 @@ class Routes {
   static const String expenses = '/expenses';
   static const String profitLoss = '/profitLoss';
   static const String manageTaskTemplates = '/manageTaskTemplates';
+  static const String manageQuoteTemplates = '/manageQuoteTemplates';
   static const String customerMaintenance = '/customer-maintenance';
   static const String addonDiscovery = '/addonDiscovery';
 
@@ -548,6 +550,10 @@ class Routes {
     GetPage(
       name: manageTaskTemplates,
       page: () => const ManageTaskTemplatesView(),
+    ),
+    GetPage(
+      name: manageQuoteTemplates,
+      page: () => const ManageQuoteTemplatesView(),
     ),
     GetPage(
       name: customerMaintenance,

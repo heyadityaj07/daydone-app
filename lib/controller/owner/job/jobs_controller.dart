@@ -1118,6 +1118,22 @@ class JobsController extends GetxController {
     }
   }
 
+  bool isJobSynced(HomeJobModel job) {
+    final invoice = jobInvoices[job.id];
+    if (invoice != null) {
+      return isVerifiedXeroInvoiceSync(invoice);
+    }
+    return job.accountingSync?['synced'] == true;
+  }
+
+  List<HomeJobModel> get unsyncedCompletedJobs {
+    return allJobs.where((job) {
+      final isCompleted = job.status.toLowerCase() == 'completed';
+      final excluded = job.syncToAccounting == false;
+      return isCompleted && !isJobSynced(job) && !excluded;
+    }).toList();
+  }
+
   Future<void> handleBulkSync() async {
     if (!isAccountingConnected) {
       AppSnackbar().show(
@@ -1128,12 +1144,7 @@ class JobsController extends GetxController {
       return;
     }
 
-    final completedUnsyncedJobs = allJobs.where((job) {
-      final isCompleted = job.status.toLowerCase() == 'completed';
-      final isSynced = job.accountingSync?['synced'] ?? false;
-      final excluded = job.syncToAccounting == false;
-      return isCompleted && !isSynced && !excluded;
-    }).toList();
+    final completedUnsyncedJobs = unsyncedCompletedJobs;
 
     if (completedUnsyncedJobs.isEmpty) {
       AppSnackbar().show(
@@ -1210,15 +1221,36 @@ class JobsController extends GetxController {
 
     for (final job in completedUnsyncedJobs) {
       try {
-        final callable = FirebaseFunctions.instance.httpsCallable(functionName);
-        final result = await callable.call({
-          'tenantId': AppPreferences.getTenantId(),
-          'jobId': job.id,
-        });
-        if (result.data != null && result.data['success'] == true) {
-          synced++;
+        final tenantId = AppPreferences.getTenantId() ?? '';
+        if (provider == 'quickbooks') {
+          final callable = FirebaseFunctions.instance.httpsCallable(functionName);
+          final result = await callable.call({
+            'tenantId': tenantId,
+            'jobId': job.id,
+          });
+          if (result.data != null && result.data['success'] == true) {
+            synced++;
+          } else {
+            failed++;
+          }
         } else {
-          failed++;
+          final invoice = jobInvoices[job.id];
+          final result = invoice != null
+              ? await XeroService.syncInvoice(
+                  tenantId: tenantId,
+                  jobId: job.id,
+                  invoiceId: invoice.id,
+                  recovery: isExhaustedRecoveryEligible(invoice),
+                )
+              : await XeroService.syncJob(
+                  tenantId: tenantId,
+                  jobId: job.id,
+                );
+          if (result.success) {
+            synced++;
+          } else {
+            failed++;
+          }
         }
       } catch (e) {
         debugPrint('Bulk sync job failure for job ${job.id}: $e');

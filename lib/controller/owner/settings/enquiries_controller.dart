@@ -679,7 +679,7 @@ class EnquiriesController extends GetxController {
           'jobType': 'site_visit',
           'type': 'site_visit',
           'status': 'Site Visit',
-          'paymentStatus': 'unpaid',
+          'paymentStatus': 'pending',
           'scheduledAt': null,
           'scheduledTime': '',
           'noTimeRequired': true,

@@ -1857,8 +1857,10 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
                         side: BorderSide(color: theme.MstrokeColor),
                       ),
                       onSelected: (value) {
-                        if (value == 'manage_templates') {
+                        if (value == 'manage_line_item_templates') {
                           Get.toNamed(Routes.manageTaskTemplates);
+                        } else if (value == 'manage_quote_templates') {
+                          Get.toNamed(Routes.manageQuoteTemplates);
                         } else if (value == 'mandatory') {
                           bool allMandatory = _tasks.every(
                             (t) => t.isMandatory,
@@ -1944,17 +1946,38 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
                       itemBuilder: (BuildContext context) =>
                           <PopupMenuEntry<String>>[
                             PopupMenuItem<String>(
-                              value: 'manage_templates',
+                              value: 'manage_line_item_templates',
                               child: Row(
                                 children: [
-                                  Icon(
-                                    Icons.settings_outlined,
+                                  const Icon(
+                                    Icons.description_outlined,
                                     size: 15,
-                                    color: quotePrimaryColor,
+                                    color: Color(0xFF16A34A),
                                   ),
                                   8.width,
                                   Text(
-                                    'Manage Templates',
+                                    'Manage Line Item Templates',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: theme.MprimaryText,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            PopupMenuItem<String>(
+                              value: 'manage_quote_templates',
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.view_quilt_outlined,
+                                    size: 15,
+                                    color: Color(0xFF9333EA),
+                                  ),
+                                  8.width,
+                                  Text(
+                                    'Manage Quote Templates',
                                     style: TextStyle(
                                       fontSize: 12,
                                       color: theme.MprimaryText,
@@ -2136,10 +2159,82 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
                     ),
                   ),
                 ),
-                GestureDetector(
-                  onTap: () {
-                    Get.toNamed(Routes.manageTaskTemplates);
+                PopupMenuButton<String>(
+                  color: theme.McardBackground,
+                  elevation: 8,
+                  offset: const Offset(0, 36),
+                  position: PopupMenuPosition.under,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(color: theme.MstrokeColor),
+                  ),
+                  onSelected: (value) {
+                    if (value == 'manage_line_item_templates') {
+                      Get.toNamed(Routes.manageTaskTemplates);
+                    } else if (value == 'manage_quote_templates') {
+                      Get.toNamed(Routes.manageQuoteTemplates);
+                    }
                   },
+                  itemBuilder: (BuildContext context) =>
+                      <PopupMenuEntry<String>>[
+                    PopupMenuItem<String>(
+                      value: 'manage_line_item_templates',
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFDCFCE7),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Icon(
+                              Icons.description_outlined,
+                              size: 16,
+                              color: Color(0xFF16A34A),
+                            ),
+                          ),
+                          10.width,
+                          Text(
+                            'Manage Line Item Templates',
+                            style: AppStyle.tx14W4001111.copyWith(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: theme.MprimaryText,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuDivider(height: 1),
+                    PopupMenuItem<String>(
+                      value: 'manage_quote_templates',
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF3E8FF),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Icon(
+                              Icons.view_quilt_outlined,
+                              size: 16,
+                              color: Color(0xFF9333EA),
+                            ),
+                          ),
+                          10.width,
+                          Text(
+                            'Manage Quote Templates',
+                            style: AppStyle.tx14W4001111.copyWith(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: theme.MprimaryText,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
@@ -2168,6 +2263,12 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
                             color: quotePrimaryColor,
                             fontWeight: FontWeight.w600,
                           ),
+                        ),
+                        2.width,
+                        Icon(
+                          Icons.keyboard_arrow_down,
+                          size: 14,
+                          color: quotePrimaryColor,
                         ),
                       ],
                     ),

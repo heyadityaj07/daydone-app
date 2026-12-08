@@ -124,6 +124,7 @@ class EditProfileController extends GetxController with WidgetsBindingObserver {
   var accountingPaymentAccountId = "".obs;
   var accountingPaymentAccountName = "".obs;
   var accountingExpenseAccountCode = "".obs;
+  bool _isResolvingXeroAccountName = false;
   var accountingIntegrationError = "".obs;
   var accountingLastSyncedAt = "".obs;
 
@@ -657,6 +658,14 @@ Best regards,
           settings['paymentAccountId']?.toString() ?? "";
       accountingPaymentAccountName.value =
           settings['paymentAccountName']?.toString() ?? "";
+
+      if (accountingProvider.value == 'xero' &&
+          isAccountingConnected.value &&
+          accountingPaymentAccountName.value.isEmpty &&
+          (accountingPaymentAccountCode.value.isNotEmpty ||
+              accountingPaymentAccountId.value.isNotEmpty)) {
+        resolveXeroPaymentAccountNameIfNeeded();
+      }
 
       var fees = (acc['paymentFees'] as Map<String, dynamic>?) ??
           (settings['paymentFees'] as Map<String, dynamic>?) ??
@@ -1980,6 +1989,47 @@ Best regards,
         }
       },
     );
+  }
+
+  Future<void> resolveXeroPaymentAccountNameIfNeeded() async {
+    if (_isResolvingXeroAccountName) return;
+    if (accountingProvider.value != 'xero' || !isAccountingConnected.value) return;
+    if (accountingPaymentAccountName.value.isNotEmpty) return;
+
+    final savedCode = accountingPaymentAccountCode.value;
+    final savedId = accountingPaymentAccountId.value;
+    if (savedCode.isEmpty && savedId.isEmpty) return;
+
+    final tenantId = AppPreferences.getTenantId();
+    if (tenantId == null || tenantId.isEmpty) return;
+
+    _isResolvingXeroAccountName = true;
+    try {
+      final res = await XeroService.getPaymentAccounts(tenantId);
+      final matched = res.accounts.firstWhereOrNull(
+        (a) =>
+            (savedId.isNotEmpty && a.accountId == savedId) ||
+            (savedCode.isNotEmpty &&
+                ((a.code.isNotEmpty && a.code == savedCode) ||
+                    a.accountId == savedCode)),
+      );
+      if (matched != null && matched.name.isNotEmpty) {
+        accountingPaymentAccountName.value = matched.name;
+        if (matched.accountId.isNotEmpty) {
+          accountingPaymentAccountId.value = matched.accountId;
+        }
+        await _db.collection('tenants').doc(tenantId).update({
+          'accountingIntegration.settings.paymentAccountName': matched.name,
+          if (matched.accountId.isNotEmpty)
+            'accountingIntegration.settings.paymentAccountId':
+                matched.accountId,
+        });
+      }
+    } catch (_) {
+      // Best-effort name resolution; ignore errors silently.
+    } finally {
+      _isResolvingXeroAccountName = false;
+    }
   }
 
   Future<void> saveXeroAccountCodes({

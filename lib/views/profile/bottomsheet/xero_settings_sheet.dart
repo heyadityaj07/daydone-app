@@ -2,7 +2,8 @@ import 'package:day_done/configure/custom_snackbar.dart';
 import 'package:day_done/configure/theme_helper.dart';
 import 'package:day_done/configure/widget/AppSwitch.dart';
 import 'package:day_done/controller/profile/editprofilecontroller.dart';
-import 'package:day_done/views/profile/bottomsheet/xero_payment_accounts_sheet.dart';
+import 'package:day_done/offlinedata/sharepreferencedata.dart';
+import 'package:day_done/services/xero_service.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -20,540 +21,595 @@ class _XeroSettingsSheetState extends State<XeroSettingsSheet> {
   final EditProfileController _controller = Get.find<EditProfileController>();
 
   late bool _autoSync;
-  late bool _syncInvoicesOnly;
-  late bool _syncCustomers;
-  late bool _syncProducts;
-  late bool _syncPayments;
-
   late bool _paymentFeesEnabled;
 
-  late final TextEditingController _invoicePrefixController;
-  late final TextEditingController _quotePrefixController;
-  late final TextEditingController _percentageFeeController;
-  late final TextEditingController _fixedFeeController;
+  bool _isLoadingAccounts = false;
+  bool _isSaving = false;
+  String? _accountsError;
+  List<XeroAccount> _paymentAccounts = [];
+  List<XeroAccount> _expenseAccounts = [];
+  String? _selectedPaymentAccountId;
+  String? _selectedExpenseCode;
 
   @override
   void initState() {
     super.initState();
     _autoSync = _controller.accountingAutoSync.value;
-    _syncInvoicesOnly = _controller.accountingSyncInvoicesOnly.value;
-    _syncCustomers = _controller.accountingSyncCustomers.value;
-    _syncProducts = _controller.accountingSyncProducts.value;
-    _syncPayments = _controller.accountingSyncPayments.value;
-
-    _invoicePrefixController = TextEditingController(
-      text: _controller.accountingInvoicePrefix.value,
-    );
-    _quotePrefixController = TextEditingController(
-      text: _controller.accountingQuotePrefix.value,
-    );
     _paymentFeesEnabled = _controller.accountingPaymentFeesEnabled.value;
-    _percentageFeeController = TextEditingController(
-      text: _controller.accountingPaymentPercentageFee.value.toString(),
-    );
-    _fixedFeeController = TextEditingController(
-      text: _controller.accountingPaymentFixedFee.value.toString(),
-    );
+    _loadAccounts();
   }
 
-  @override
-  void dispose() {
-    _invoicePrefixController.dispose();
-    _quotePrefixController.dispose();
-    _percentageFeeController.dispose();
-    _fixedFeeController.dispose();
-    super.dispose();
+  String _accountKey(XeroAccount acc) {
+    if (acc.accountId.isNotEmpty) return acc.accountId;
+    if (acc.code.isNotEmpty) return acc.code;
+    return acc.name;
+  }
+
+  String _accountLabel(XeroAccount acc) {
+    if (acc.code.isNotEmpty && acc.code != acc.accountId) {
+      return '${acc.code} — ${acc.name}';
+    }
+    return acc.name;
+  }
+
+  Future<void> _loadAccounts() async {
+    final tenantId = AppPreferences.getTenantId();
+    if (tenantId == null || tenantId.isEmpty) return;
+
+    setState(() {
+      _isLoadingAccounts = true;
+      _accountsError = null;
+    });
+
+    try {
+      final res = await XeroService.getPaymentAccounts(tenantId);
+      final savedCode = res.selectedAccountCode ??
+          _controller.accountingPaymentAccountCode.value;
+      final savedId = _controller.accountingPaymentAccountId.value;
+
+      XeroAccount? matched;
+      if (savedCode.isNotEmpty) {
+        matched = res.accounts.firstWhereOrNull(
+          (a) =>
+              (a.code.isNotEmpty && a.code == savedCode) ||
+              a.accountId == savedCode,
+        );
+      }
+      if (matched == null && savedId.isNotEmpty) {
+        matched =
+            res.accounts.firstWhereOrNull((a) => a.accountId == savedId);
+      }
+      if (matched == null && res.accounts.length == 1) {
+        matched = res.accounts.first;
+      }
+
+      String? expenseCode = res.selectedExpenseAccountCode ??
+          _controller.accountingExpenseAccountCode.value;
+      if (expenseCode.isEmpty) expenseCode = null;
+      if (expenseCode == null && res.expenseAccounts.length == 1) {
+        final firstExp = res.expenseAccounts.first;
+        expenseCode =
+            firstExp.code.isNotEmpty ? firstExp.code : firstExp.accountId;
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _paymentAccounts = res.accounts;
+        _expenseAccounts = res.expenseAccounts;
+        _selectedPaymentAccountId =
+            matched != null ? _accountKey(matched) : null;
+        _selectedExpenseCode = expenseCode;
+        _isLoadingAccounts = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoadingAccounts = false;
+        _accountsError = e.toString();
+      });
+    }
+  }
+
+  Future<void> _saveSettings() async {
+    if (_isSaving) return;
+    setState(() => _isSaving = true);
+
+    try {
+      if (_paymentAccounts.isNotEmpty &&
+          _selectedPaymentAccountId != null &&
+          _selectedPaymentAccountId!.isNotEmpty) {
+        final selectedAcc = _paymentAccounts.firstWhereOrNull(
+          (a) => _accountKey(a) == _selectedPaymentAccountId,
+        );
+        if (selectedAcc != null) {
+          final paymentCode = selectedAcc.code.isNotEmpty
+              ? selectedAcc.code
+              : selectedAcc.accountId;
+          await _controller.saveXeroAccountCodes(
+            paymentAccountCode: paymentCode,
+            expenseAccountCode: _selectedExpenseCode ??
+                _controller.accountingExpenseAccountCode.value,
+            paymentAccountId: selectedAcc.accountId,
+            paymentAccountName: selectedAcc.name,
+          );
+        }
+      }
+
+      await _controller.updateAccountingSettings(
+        autoSync: _autoSync,
+        syncInvoicesOnly: _controller.accountingSyncInvoicesOnly.value,
+        syncCustomers: _controller.accountingSyncCustomers.value,
+        syncProducts: _controller.accountingSyncProducts.value,
+        syncPayments: _controller.accountingSyncPayments.value,
+        invoicePrefix: _controller.accountingInvoicePrefix.value,
+        quotePrefix: _controller.accountingQuotePrefix.value,
+        paymentFeesEnabled: _paymentFeesEnabled,
+        paymentPercentageFee: _controller.accountingPaymentPercentageFee.value,
+        paymentFixedFee: _controller.accountingPaymentFixedFee.value,
+        expenseAccountCode: _selectedExpenseCode,
+      );
+
+      if (mounted) {
+        Get.back();
+        AppSnackbar().show(
+          title: 'Success',
+          message: 'Xero settings updated',
+          position: SnackPosition.BOTTOM,
+          type: SnackType.success,
+        );
+      }
+    } catch (e) {
+      AppSnackbar().show(
+        title: 'Error',
+        message: 'Failed to save Xero settings: $e',
+        type: SnackType.error,
+      );
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = ThemeConfig(context);
-    return Container(
-      padding: EdgeInsets.only(top: MediaQuery.of(context).padding.top),
-      child: Container(
-        decoration: BoxDecoration(
-          color: theme.McardBackground,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        padding: const EdgeInsets.only(
-          left: 20,
-          right: 20,
-          top: 20,
-          bottom: 20,
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    "Xero Settings",
-                    style: outfitBold(fontSize: 18, color: theme.MprimaryText),
-                  ),
-                  GestureDetector(
-                    onTap: () => Get.back(),
-                    child: Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: theme.MprimaryText,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        Icons.close,
-                        size: 16,
-                        color: theme.McardBackground,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
+    const webPurple = Color(0xFF7C3AED);
 
-              // Auto-sync Toggle
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  border: Border.all(color: theme.MstrokeColor),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Row(
+    return Center(
+      child: Material(
+        color: Colors.transparent,
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          constraints: const BoxConstraints(maxWidth: 500),
+          decoration: BoxDecoration(
+            color: theme.McardBackground,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: theme.MstrokeColor),
+          ),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Header
+                Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            "Auto-sync completed jobs",
-                            style: outfitMedium(
-                              fontSize: 14,
-                              color: theme.MprimaryText,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            "Automatically create invoices when jobs complete",
-                            style: outfitRegular(
-                              fontSize: 12,
-                              color: theme.MsecondaryText.withOpacity(0.6),
-                            ),
-                          ),
-                        ],
+                    Text(
+                      "Xero Settings",
+                      style: outfitBold(fontSize: 18, color: theme.MprimaryText),
+                    ),
+                    GestureDetector(
+                      onTap: () => Get.back(),
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(color: theme.MstrokeColor),
+                        ),
+                        child: Icon(
+                          Icons.close,
+                          size: 16,
+                          color: theme.MsecondaryText,
+                        ),
                       ),
                     ),
-                    AppSwitch(
-                      value: _autoSync,
-                      onChanged: (val) => setState(() => _autoSync = val),
-                      activeColor: white,
-                      activeTrackColor: theme.switchActiveTrack,
-                      inactiveThumbColor: white,
-                      inactiveTrackColor: theme.switchInactiveTrack,
-                    ),
                   ],
                 ),
-              ),
-              const SizedBox(height: 16),
+                const SizedBox(height: 16),
 
-              // Sync Invoices Only Toggle
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  border: Border.all(color: theme.MstrokeColor),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            "Sync invoices only",
-                            style: outfitMedium(
-                              fontSize: 14,
-                              color: theme.MprimaryText,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            "Skip quotes, sync invoices only",
-                            style: outfitRegular(
-                              fontSize: 12,
-                              color: theme.MsecondaryText.withOpacity(0.6),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    AppSwitch(
-                      value: _syncInvoicesOnly,
-                      onChanged: (val) =>
-                          setState(() => _syncInvoicesOnly = val),
-                      activeColor: white,
-                      activeTrackColor: theme.switchActiveTrack,
-                      inactiveThumbColor: white,
-                      inactiveTrackColor: theme.switchInactiveTrack,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 24),
-
-              // Options
-              Text(
-                "Options",
-                style: outfitRegular(fontSize: 12, color: theme.MsecondaryText),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  border: Border.all(color: theme.MstrokeColor),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Column(
-                  children: [
-                    _buildCheckboxOption(
-                      "Sync customers",
-                      _syncCustomers,
-                      (v) => setState(() => _syncCustomers = v!),
-                    ),
-                    const SizedBox(height: 12),
-                    _buildCheckboxOption(
-                      "Sync products/services",
-                      _syncProducts,
-                      (v) => setState(() => _syncProducts = v!),
-                    ),
-                    const SizedBox(height: 12),
-                    _buildCheckboxOption(
-                      "Sync payments",
-                      _syncPayments,
-                      (v) => setState(() => _syncPayments = v!),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 24),
-
-              // Payment Accounts Configuration
-              Text(
-                "Payment Account",
-                style: outfitRegular(fontSize: 12, color: theme.MsecondaryText),
-              ),
-              const SizedBox(height: 12),
-              Obx(() {
-                final paymentAcc = _controller.accountingPaymentAccountCode.value;
-                final expenseAcc = _controller.accountingExpenseAccountCode.value;
-                final isConfigured = paymentAcc.isNotEmpty;
-
-                return Container(
-                  padding: const EdgeInsets.all(16),
+                // 1. Auto-sync completed Jobs
+                Container(
+                  padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    border: Border.all(
-                      color: isConfigured ? theme.MstrokeColor : Colors.orange.withValues(alpha: 0.5),
-                    ),
-                    borderRadius: BorderRadius.circular(16),
-                    color: isConfigured ? null : Colors.orange.withValues(alpha: 0.05),
+                    border: Border.all(color: theme.MstrokeColor),
+                    borderRadius: BorderRadius.circular(12),
                   ),
                   child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Icon(
-                        isConfigured ? Icons.account_balance : Icons.warning_amber_rounded,
-                        color: isConfigured ? colorPrimary : Colors.orange,
-                        size: 24,
-                      ),
-                      const SizedBox(width: 14),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              isConfigured ? "Account: $paymentAcc" : "Payment Account Not Configured",
+                              "Auto-sync completed Jobs",
                               style: outfitMedium(
                                 fontSize: 14,
                                 color: theme.MprimaryText,
                               ),
                             ),
-                            const SizedBox(height: 4),
+                            const SizedBox(height: 3),
                             Text(
-                              isConfigured
-                                  ? (expenseAcc.isNotEmpty ? "Fee Expense: $expenseAcc" : "Payments will sync to this account")
-                                  : "Required for pushing DayDone payments to Xero",
+                              "Automatically create invoices when jobs complete",
                               style: outfitRegular(
                                 fontSize: 12,
-                                color: isConfigured
-                                    ? theme.MsecondaryText
-                                    : Colors.orange.shade800,
+                                color: theme.MsecondaryText,
                               ),
                             ),
                           ],
                         ),
                       ),
-                      TextButton(
-                        onPressed: () {
-                          Get.bottomSheet(
-                            const XeroPaymentAccountsSheet(),
-                            isScrollControlled: true,
-                            backgroundColor: Colors.transparent,
-                          );
-                        },
-                        child: Text(
-                          isConfigured ? "Change" : "Configure",
-                          style: outfitMedium(fontSize: 13, color: colorPrimary),
-                        ),
+                      const SizedBox(width: 12),
+                      AppSwitch(
+                        value: _autoSync,
+                        onChanged: (val) => setState(() => _autoSync = val),
+                        activeColor: white,
+                        activeTrackColor: webPurple,
+                        inactiveThumbColor: white,
+                        inactiveTrackColor: theme.switchInactiveTrack,
                       ),
                     ],
                   ),
-                );
-              }),
-              const SizedBox(height: 24),
-
-              // Payment Processing Fees
-              Text(
-                "Payment Processing Fees",
-                style: outfitRegular(fontSize: 12, color: theme.MsecondaryText),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  border: Border.all(color: theme.MstrokeColor),
-                  borderRadius: BorderRadius.circular(16),
                 ),
-                child: Column(
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                "Enable Fee Deduction",
+                const SizedBox(height: 14),
+
+                // 2. Payment Processing Fees
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: theme.MstrokeColor),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        "Payment Processing Fees",
+                        style: outfitMedium(
+                          fontSize: 13,
+                          color: theme.MsecondaryText,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  "Enable Fee Deduction",
+                                  style: outfitMedium(
+                                    fontSize: 14,
+                                    color: theme.MprimaryText,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  "Automatically create expense for payment fees",
+                                  style: outfitRegular(
+                                    fontSize: 12,
+                                    color: theme.MsecondaryText,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          AppSwitch(
+                            value: _paymentFeesEnabled,
+                            onChanged: (val) =>
+                                setState(() => _paymentFeesEnabled = val),
+                            activeColor: white,
+                            activeTrackColor: webPurple,
+                            inactiveThumbColor: white,
+                            inactiveTrackColor: theme.switchInactiveTrack,
+                          ),
+                        ],
+                      ),
+                      if (_paymentFeesEnabled) ...[
+                        const SizedBox(height: 12),
+                        Divider(color: theme.MstrokeColor, height: 1),
+                        const SizedBox(height: 12),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                "DayDone retrieves the actual Stripe fee for each Stripe payment and records it in Xero.",
+                                style: outfitRegular(
+                                  fontSize: 12,
+                                  color: theme.MsecondaryText,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            GestureDetector(
+                              onTap: _isLoadingAccounts ? null : _loadAccounts,
+                              child: Text(
+                                _isLoadingAccounts ? "Refreshing..." : "Refresh",
                                 style: outfitMedium(
+                                  fontSize: 13,
+                                  color: webPurple,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          "Stripe fee expense account",
+                          style: outfitMedium(
+                            fontSize: 13,
+                            color: theme.MprimaryText,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        if (_isLoadingAccounts && _expenseAccounts.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 8),
+                            child: LinearProgressIndicator(color: webPurple),
+                          )
+                        else if (_expenseAccounts.isEmpty)
+                          Text(
+                            "No active expense accounts found in Xero. Tap Refresh to reload.",
+                            style: outfitRegular(
+                              fontSize: 12,
+                              color: Colors.orange,
+                            ),
+                          )
+                        else
+                          DropdownButtonFormField<String>(
+                            key: ValueKey('exp_$_selectedExpenseCode'),
+                            initialValue: _expenseAccounts.any(
+                              (a) =>
+                                  (a.code.isNotEmpty ? a.code : a.accountId) ==
+                                  _selectedExpenseCode,
+                            )
+                                ? _selectedExpenseCode
+                                : null,
+                            isExpanded: true,
+                            hint: Text(
+                              "Select Stripe fee expense account...",
+                              style: outfitRegular(
+                                fontSize: 13,
+                                color: theme.MsecondaryText,
+                              ),
+                            ),
+                            decoration: InputDecoration(
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: BorderSide(color: theme.MstrokeColor),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: BorderSide(color: theme.MstrokeColor),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: const BorderSide(color: webPurple),
+                              ),
+                            ),
+                            items: _expenseAccounts.map((acc) {
+                              final val = acc.code.isNotEmpty
+                                  ? acc.code
+                                  : acc.accountId;
+                              return DropdownMenuItem<String>(
+                                value: val,
+                                child: Text(
+                                  _accountLabel(acc),
+                                  style: outfitRegular(
+                                    fontSize: 14,
+                                    color: theme.MprimaryText,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              );
+                            }).toList(),
+                            onChanged: (val) =>
+                                setState(() => _selectedExpenseCode = val),
+                          ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // 3. Xero payment account
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: theme.MstrokeColor),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            "Xero payment account",
+                            style: outfitMedium(
+                              fontSize: 14,
+                              color: theme.MprimaryText,
+                            ),
+                          ),
+                          GestureDetector(
+                            onTap: _isLoadingAccounts ? null : _loadAccounts,
+                            child: Text(
+                              _isLoadingAccounts ? "Refreshing..." : "Refresh",
+                              style: outfitMedium(
+                                fontSize: 13,
+                                color: webPurple,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        "Payments are posted to this active Xero bank/current account.",
+                        style: outfitRegular(
+                          fontSize: 12,
+                          color: theme.MsecondaryText,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      if (_isLoadingAccounts && _paymentAccounts.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: LinearProgressIndicator(color: webPurple),
+                        )
+                      else if (_accountsError != null &&
+                          _paymentAccounts.isEmpty)
+                        Text(
+                          "Unable to load accounts. Tap Refresh to try again.",
+                          style: outfitRegular(
+                            fontSize: 12,
+                            color: Colors.red,
+                          ),
+                        )
+                      else if (_paymentAccounts.isEmpty)
+                        Text(
+                          "No eligible payment accounts found in Xero.",
+                          style: outfitRegular(
+                            fontSize: 12,
+                            color: Colors.orange,
+                          ),
+                        )
+                      else
+                        DropdownButtonFormField<String>(
+                          key: ValueKey('pay_$_selectedPaymentAccountId'),
+                          initialValue: _paymentAccounts.any(
+                            (a) => _accountKey(a) == _selectedPaymentAccountId,
+                          )
+                              ? _selectedPaymentAccountId
+                              : null,
+                          isExpanded: true,
+                          hint: Text(
+                            "Select Xero payment account...",
+                            style: outfitRegular(
+                              fontSize: 13,
+                              color: theme.MsecondaryText,
+                            ),
+                          ),
+                          decoration: InputDecoration(
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              borderSide: BorderSide(color: theme.MstrokeColor),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              borderSide: BorderSide(color: theme.MstrokeColor),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              borderSide: const BorderSide(color: webPurple),
+                            ),
+                          ),
+                          items: _paymentAccounts.map((acc) {
+                            return DropdownMenuItem<String>(
+                              value: _accountKey(acc),
+                              child: Text(
+                                _accountLabel(acc),
+                                style: outfitRegular(
                                   fontSize: 14,
                                   color: theme.MprimaryText,
                                 ),
+                                overflow: TextOverflow.ellipsis,
                               ),
-                              const SizedBox(height: 4),
-                              Text(
-                                "Automatically records Xero expense for actual Stripe processing fees",
-                                style: outfitRegular(
-                                  fontSize: 12,
-                                  color: theme.MsecondaryText.withValues(
-                                    alpha: 0.6,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
+                            );
+                          }).toList(),
+                          onChanged: (val) {
+                            setState(() => _selectedPaymentAccountId = val);
+                          },
                         ),
-                        AppSwitch(
-                          value: _paymentFeesEnabled,
-                          onChanged: (val) =>
-                              setState(() => _paymentFeesEnabled = val),
-                          activeColor: white,
-                          activeTrackColor: theme.switchActiveTrack,
-                          inactiveThumbColor: white,
-                          inactiveTrackColor: theme.switchInactiveTrack,
-                        ),
-                      ],
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 24),
+                const SizedBox(height: 20),
 
-              // Prefixes
-              Text(
-                "Prefixes",
-                style: outfitRegular(fontSize: 12, color: theme.MsecondaryText),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  border: Border.all(color: theme.MstrokeColor),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Row(
+                // Footer: Cancel + Save
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            "Invoice",
-                            style: outfitMedium(
-                              fontSize: 14,
-                              color: theme.MprimaryText,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          _buildPrefixField(_invoicePrefixController),
-                        ],
+                    OutlinedButton(
+                      onPressed: _isSaving ? null : () => Get.back(),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 10,
+                        ),
+                        side: BorderSide(color: theme.MstrokeColor),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      child: Text(
+                        "Cancel",
+                        style: outfitMedium(
+                          fontSize: 14,
+                          color: theme.MprimaryText,
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            "Quote",
-                            style: outfitMedium(
-                              fontSize: 14,
-                              color: theme.MprimaryText,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          _buildPrefixField(_quotePrefixController),
-                        ],
+                    const SizedBox(width: 10),
+                    ElevatedButton.icon(
+                      onPressed: _isSaving ? null : _saveSettings,
+                      icon: _isSaving
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.check, size: 16, color: Colors.white),
+                      label: Text(
+                        "Save",
+                        style: outfitMedium(fontSize: 14, color: white),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: webPurple,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 10,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        elevation: 0,
                       ),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(height: 24),
-
-              // Save Changes Button
-              GestureDetector(
-                onTap: () {
-                  _controller.updateAccountingSettings(
-                    autoSync: _autoSync,
-                    syncInvoicesOnly: _syncInvoicesOnly,
-                    syncCustomers: _syncCustomers,
-                    syncProducts: _syncProducts,
-                    syncPayments: _syncPayments,
-                    invoicePrefix: _invoicePrefixController.text,
-                    quotePrefix: _quotePrefixController.text,
-                    paymentFeesEnabled: _paymentFeesEnabled,
-                    paymentPercentageFee:
-                        double.tryParse(_percentageFeeController.text) ?? 0.0,
-                    paymentFixedFee:
-                        double.tryParse(_fixedFeeController.text) ?? 0.0,
-                  );
-                  Get.back();
-                  AppSnackbar().show(
-                    title: 'Success',
-                    message: 'Xero settings updated',
-                    position: SnackPosition.BOTTOM,
-                    type: SnackType.success,
-                  );
-                },
-                child: Container(
-                  width: double.infinity,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [gradientStart, gradientEnd],
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                    ),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    "Save Changes",
-                    style: outfitMedium(fontSize: 16, color: white),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              // Cancel Button
-              SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: TextButton(
-                  onPressed: () => Get.back(),
-                  style: TextButton.styleFrom(
-                    backgroundColor: theme.isDarkMode
-                        ? darkSecondaryBackground
-                        : accent4,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                  ),
-                  child: Text(
-                    "Cancel",
-                    style: outfitMedium(fontSize: 16, color: colorPrimary),
-                  ),
-                ),
-              ),
-              SizedBox(height: MediaQuery.of(context).padding.bottom + 50),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCheckboxOption(
-    String title,
-    bool val,
-    Function(bool?) onChanged,
-  ) {
-    final theme = ThemeConfig(context);
-    return Row(
-      children: [
-        SizedBox(
-          height: 24,
-          width: 24,
-          child: Checkbox(
-            value: val,
-            onChanged: onChanged,
-            activeColor: colorPrimary,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(4),
+              ],
             ),
-            side: BorderSide(color: theme.MstrokeColor, width: 1.5),
           ),
         ),
-        const SizedBox(width: 12),
-        Text(
-          title,
-          style: outfitMedium(fontSize: 14, color: theme.MprimaryText),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildPrefixField(
-    TextEditingController controller, {
-    bool isNumber = false,
-  }) {
-    final theme = ThemeConfig(context);
-    return TextField(
-      controller: controller,
-      keyboardType: isNumber
-          ? const TextInputType.numberWithOptions(decimal: true)
-          : TextInputType.text,
-      decoration: InputDecoration(
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 12,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: theme.MstrokeColor),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: theme.MstrokeColor),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: colorPrimary),
-        ),
       ),
-      style: outfitRegular(fontSize: 14, color: theme.MsecondaryText),
     );
   }
 }
