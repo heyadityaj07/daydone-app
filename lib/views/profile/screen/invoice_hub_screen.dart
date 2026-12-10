@@ -745,75 +745,82 @@ class InvoiceHubScreen extends GetView<InvoiceHubController> {
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                title,
-                style: outfitTextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w400,
-                  color: theme.titleColor,
+          child: SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                Text(
+                  title,
+                  style: outfitTextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w400,
+                    color: theme.titleColor,
+                  ),
                 ),
-              ),
-              Row(
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        "TOTAL AMOUNT",
-                        style: outfitTextStyle(
-                          fontSize: 8,
-                          fontWeight: FontWeight.w800,
-                          color: theme.subtitleColor,
-                        ).copyWith(letterSpacing: 0.5),
-                      ),
-                      Text(
-                        NumberFormat.currency(
-                          locale: "en_GB",
-                          symbol: "£",
-                        ).format(totalAmount),
-                        style: outfitBold(
-                          fontSize: 14,
-                          color: const Color(0xFF2563EB),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          "TOTAL AMOUNT",
+                          style: outfitTextStyle(
+                            fontSize: 8,
+                            fontWeight: FontWeight.w800,
+                            color: theme.subtitleColor,
+                          ).copyWith(letterSpacing: 0.5),
                         ),
-                      ),
-                    ],
-                  ),
-                  16.width,
-                  _buildWebStyleButton(
-                    jobs.every(
+                        Text(
+                          NumberFormat.currency(
+                            locale: "en_GB",
+                            symbol: "£",
+                          ).format(totalAmount),
+                          style: outfitBold(
+                            fontSize: 14,
+                            color: const Color(0xFF2563EB),
+                          ),
+                        ),
+                      ],
+                    ),
+                    16.width,
+                    _buildWebStyleButton(
+                      jobs.every(
+                            (j) => controller.selectedJobIds.contains(j['id']),
+                          )
+                          ? "Deselect All"
+                          : "Select All",
+                      const Color(0xFF9333EA),
+                      () => controller.toggleCustomerSelectAll(group, jobs),
+                    ),
+                    8.width,
+                    _buildWebStyleButton(
+                      "Actions",
+                      const Color(0xFFF3F4F6),
+                      () {
+                        if (jobs.any(
                           (j) => controller.selectedJobIds.contains(j['id']),
-                        )
-                        ? "Deselect All"
-                        : "Select All",
-                    const Color(0xFF9333EA),
-                    () => controller.toggleCustomerSelectAll(group, jobs),
-                  ),
-                  8.width,
-                  _buildWebStyleButton(
-                    "Actions",
-                    const Color(0xFFF3F4F6),
-                    () {
-                      if (jobs.any(
-                        (j) => controller.selectedJobIds.contains(j['id']),
-                      )) {
-                        controller.openBulkPreview(group, jobs);
-                      } else {
-                        AppSnackbar().show(
-                          title: "Info",
-                          message: "Select at least one job first",
-                          type: SnackType.info,
-                        );
-                      }
-                    },
-                    isSecondary: true,
-                    textColor: Colors.black87,
-                  ),
-                ],
-              ),
-            ],
+                        )) {
+                          controller.openBulkPreview(group, jobs);
+                        } else {
+                          AppSnackbar().show(
+                            title: "Info",
+                            message: "Select at least one job first",
+                            type: SnackType.info,
+                          );
+                        }
+                      },
+                      isSecondary: true,
+                      textColor: Colors.black87,
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
         8.height,
@@ -1060,178 +1067,207 @@ class InvoiceHubScreen extends GetView<InvoiceHubController> {
               ],
             ),
             20.height,
-            Row(
-              children: [
-                36.width, // Offset for checkbox
-                InkWell(
-                  onTap: () {
-                    final statusStr =
-                        job['calculatedPaymentStatus'] ??
-                        (job['paymentStatus'] == 'paid' ? "Paid" : "Not Paid");
-                    final isPaid = statusStr == "Paid" || statusStr == "paid";
-                    Get.toNamed(
-                      '/jobs',
-                      arguments: {
-                        'initialTab': isPaid ? 'all' : 'unpaid',
-                        'fromInvoiceHub': true,
-                        'jobId': job['id'],
-                      },
-                    );
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.transparent,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Builder(
-                      builder: (context) {
-                        final statusStr =
-                            job['calculatedPaymentStatus'] ??
-                            (job['paymentStatus'] == 'paid'
-                                ? "Paid"
-                                : "Not Paid");
-                        final isPaid =
-                            statusStr == "Paid" || statusStr == "paid";
-                        return Text(
-                          isPaid ? "Paid" : "Not Paid",
-                          style: outfitBold(
-                            fontSize: 12,
-                            color: isPaid
-                                ? const Color(0xFF16A34A)
-                                : theme.subtitleColor,
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ),
-                if (controller.isXeroConnected) ...[
-                  8.width,
-                  Obx(
-                    () {
-                      final invoice = controller.getInvoiceForJob(jobId);
-                      final state = deriveXeroSyncState(
-                        isXeroConnected: controller.isXeroConnected,
-                        autoSync: controller.isXeroAutoSync,
-                        invoice: invoice,
-                      );
-                      final isSyncing = controller.syncingJobIds.contains(jobId);
-                      final isAttention = state == XeroInvoiceSyncState.needsAttention;
-                      final isRetrying = state == XeroInvoiceSyncState.retrying;
-
-                      return InkWell(
-                        onTap: (isAttention || isRetrying)
-                            ? () => controller.retryOrRecoverSync(jobId)
-                            : null,
-                        borderRadius: BorderRadius.circular(6),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.only(left: 36), // Offset for checkbox
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 12,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      InkWell(
+                        onTap: () {
+                          final statusStr =
+                              job['calculatedPaymentStatus'] ??
+                              (job['paymentStatus'] == 'paid'
+                                  ? "Paid"
+                                  : "Not Paid");
+                          final isPaid =
+                              statusStr == "Paid" || statusStr == "paid";
+                          Get.toNamed(
+                            '/jobs',
+                            arguments: {
+                              'initialTab': isPaid ? 'all' : 'unpaid',
+                              'fromInvoiceHub': true,
+                              'jobId': job['id'],
+                            },
+                          );
+                        },
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
+                            horizontal: 10,
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
-                            color: state.color.withOpacity(0.1),
+                            color: Colors.transparent,
                             borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: state.color.withOpacity(0.3),
-                              width: 0.8,
-                            ),
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              isSyncing
-                                  ? SizedBox(
-                                      width: 10,
-                                      height: 10,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: state.color,
-                                      ),
-                                    )
-                                  : Icon(
-                                      state.icon,
-                                      size: 11,
-                                      color: state.color,
-                                    ),
-                              4.width,
-                              Text(
-                                isSyncing ? "Syncing..." : state.label,
+                          child: Builder(
+                            builder: (context) {
+                              final statusStr =
+                                  job['calculatedPaymentStatus'] ??
+                                  (job['paymentStatus'] == 'paid'
+                                      ? "Paid"
+                                      : "Not Paid");
+                              final isPaid =
+                                  statusStr == "Paid" || statusStr == "paid";
+                              return Text(
+                                isPaid ? "Paid" : "Not Paid",
                                 style: outfitBold(
-                                  fontSize: 10,
-                                  color: state.color,
+                                  fontSize: 12,
+                                  color: isPaid
+                                      ? const Color(0xFF16A34A)
+                                      : theme.subtitleColor,
                                 ),
-                              ),
-                              if (isAttention) ...[
-                                4.width,
-                                Text(
-                                  "(Tap to recover)",
-                                  style: outfitRegular(
-                                    fontSize: 9,
-                                    color: state.color,
-                                  ),
-                                ),
-                              ],
-                            ],
+                              );
+                            },
                           ),
                         ),
-                      );
-                    },
+                      ),
+                      if (controller.isXeroConnected) ...[
+                        8.width,
+                        Flexible(
+                          child: Obx(() {
+                            final invoice = controller.getInvoiceForJob(jobId);
+                            final state = deriveXeroSyncState(
+                              isXeroConnected: controller.isXeroConnected,
+                              autoSync: controller.isXeroAutoSync,
+                              invoice: invoice,
+                            );
+                            final isSyncing = controller.syncingJobIds.contains(
+                              jobId,
+                            );
+                            final isAttention =
+                                state == XeroInvoiceSyncState.needsAttention;
+                            final isRetrying =
+                                state == XeroInvoiceSyncState.retrying;
+
+                            return InkWell(
+                              onTap: (isAttention || isRetrying)
+                                  ? () => controller.retryOrRecoverSync(jobId)
+                                  : null,
+                              borderRadius: BorderRadius.circular(6),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: state.color.withOpacity(0.1),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: state.color.withOpacity(0.3),
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    isSyncing
+                                        ? SizedBox(
+                                            width: 10,
+                                            height: 10,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: state.color,
+                                            ),
+                                          )
+                                        : Icon(
+                                            state.icon,
+                                            size: 11,
+                                            color: state.color,
+                                          ),
+                                    4.width,
+                                    Flexible(
+                                      child: Text(
+                                        isSyncing ? "Syncing..." : state.label,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: outfitBold(
+                                          fontSize: 10,
+                                          color: state.color,
+                                        ),
+                                      ),
+                                    ),
+                                    if (isAttention) ...[
+                                      4.width,
+                                      Flexible(
+                                        child: Text(
+                                          "(Tap to recover)",
+                                          overflow: TextOverflow.ellipsis,
+                                          style: outfitRegular(
+                                            fontSize: 9,
+                                            color: state.color,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            );
+                          }),
+                        ),
+                      ],
+                    ],
+                  ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _iconBtn(
+                        context,
+                        Icons.visibility_rounded,
+                        Colors.white,
+                        const Color(0xFF9333EA),
+                        () => _showPreviewModal(context, job, group),
+                        border: Border.all(color: theme.dividerColor),
+                      ),
+                      8.width,
+                      Obx(() {
+                        final isDownloading =
+                            controller.isGeneratingPdf.value &&
+                            controller.generatingPdfJobId.value == jobId;
+                        return _iconBtn(
+                          context,
+                          Icons.file_download_rounded,
+                          Colors.white,
+                          const Color(0xFF2563EB),
+                          () => controller.generatePDF(job),
+                          border: Border.all(color: theme.dividerColor),
+                          isLoading: isDownloading,
+                        );
+                      }),
+                      8.width,
+                      _iconBtn(
+                        context,
+                        Icons.send_rounded,
+                        Colors.white,
+                        const Color(0xFF111827),
+                        () => _showPreviewModal(
+                          context,
+                          job,
+                          group,
+                          fromPreview: false,
+                        ),
+                        border: Border.all(color: theme.dividerColor),
+                        isSendIcon: true,
+                      ),
+                      8.width,
+                      _iconBtn(
+                        context,
+                        Icons.access_time_rounded,
+                        Colors.white,
+                        const Color(0xFF111827),
+                        () => controller.sendReminder(job),
+                        border: Border.all(color: theme.dividerColor),
+                      ),
+                    ],
                   ),
                 ],
-                const Spacer(),
-                _iconBtn(
-                  context,
-                  Icons.visibility_rounded,
-                  Colors.white,
-                  const Color(0xFF9333EA),
-                  () => _showPreviewModal(context, job, group),
-                  border: Border.all(color: theme.dividerColor),
-                ),
-                8.width,
-                Obx(() {
-                  final isDownloading =
-                      controller.isGeneratingPdf.value &&
-                      controller.generatingPdfJobId.value == jobId;
-                  return _iconBtn(
-                    context,
-                    Icons.file_download_rounded,
-                    Colors.white,
-                    const Color(0xFF2563EB),
-                    () => controller.generatePDF(job),
-                    border: Border.all(color: theme.dividerColor),
-                    isLoading: isDownloading,
-                  );
-                }),
-                8.width,
-                _iconBtn(
-                  context,
-                  Icons.send_rounded,
-                  Colors.white,
-                  const Color(0xFF111827),
-                  () => _showPreviewModal(
-                    context,
-                    job,
-                    group,
-                    fromPreview: false,
-                  ),
-                  border: Border.all(color: theme.dividerColor),
-                  isSendIcon: true,
-                ),
-                8.width,
-                _iconBtn(
-                  context,
-                  Icons.access_time_rounded,
-                  Colors.white,
-                  const Color(0xFF111827),
-                  () => controller.sendReminder(job),
-                  border: Border.all(color: theme.dividerColor),
-                ),
-              ],
+              ),
             ),
           ],
         ),
@@ -2130,7 +2166,8 @@ class InvoicePreviewDialog extends StatelessWidget {
         date = DateTime.fromMillisecondsSinceEpoch(timestamp * 1000);
       }
     } else if (timestamp is Map) {
-      final seconds = timestamp['seconds'] ??
+      final seconds =
+          timestamp['seconds'] ??
           timestamp['_seconds'] ??
           timestamp['secondsSinceEpoch'];
       if (seconds is int) {

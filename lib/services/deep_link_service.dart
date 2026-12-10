@@ -6,6 +6,7 @@ import 'package:day_done/configure/custom_snackbar.dart';
 import 'package:day_done/controller/profile/editprofilecontroller.dart';
 import 'package:day_done/routes/routes.dart';
 import 'package:day_done/services/xero_service.dart';
+import 'package:day_done/widget/connection_error_dialog.dart';
 import 'package:get/get.dart';
 
 class DeepLinkService {
@@ -55,11 +56,7 @@ class DeepLinkService {
 
     final error = accountingRedirectError(params);
     if (error != null) {
-      AppSnackbar().show(
-        title: "Connection Error",
-        message: error,
-        type: SnackType.error,
-      );
+      ConnectionErrorDialog.show(error);
     } else if (params['accounting'] == 'success') {
       AppSnackbar().show(
         title: "Connected",
