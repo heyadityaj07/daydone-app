@@ -54,3 +54,115 @@ double directSendAmount({
   }
   return amount != 0 ? amount : total;
 }
+
+/// A line item as priced (quantity × unit price) and the VAT rate on it: 0
+/// when VAT is off or the customer is exempt.
+typedef PricedLine = ({double amount, double vatRate});
+
+class JobTotals {
+  /// Ex VAT, before the discount.
+  final double subtotal;
+
+  /// The overall discount, ex VAT.
+  final double discount;
+
+  /// VAT on what is left after the discount.
+  final double vat;
+
+  const JobTotals(this.subtotal, this.discount, this.vat);
+
+  double get total => subtotal - discount + vat;
+}
+
+/// Mirrors the web's `calculateJobVATBreakdown`: the overall discount comes off
+/// the prices as entered (with or without VAT in them), then VAT is worked out
+/// on what is left.
+JobTotals jobTotals(
+  Iterable<PricedLine> lines, {
+  required bool pricesIncludeVAT,
+  String? discountType,
+  double discountValue = 0,
+}) {
+  double entered = 0, net = 0, vat = 0;
+  for (final line in lines) {
+    entered += line.amount;
+    if (line.vatRate <= 0) {
+      net += line.amount;
+    } else if (pricesIncludeVAT) {
+      final lineNet = line.amount / (1 + line.vatRate / 100);
+      net += lineNet;
+      vat += line.amount - lineNet;
+    } else {
+      net += line.amount;
+      vat += line.amount * line.vatRate / 100;
+    }
+  }
+
+  double off = 0;
+  if (discountValue > 0 && entered > 0) {
+    if (discountType == 'percent' || discountType == 'percentage') {
+      off = entered * discountValue.clamp(0, 100) / 100;
+    } else if (discountType == 'fixed') {
+      off = discountValue.clamp(0, entered).toDouble();
+    }
+  }
+  final share = off > 0 ? off / entered : 0.0;
+  return JobTotals(net, net * share, vat * (1 - share));
+}
+
+/// [jobTotals] for a job document and its line items, as the Invoice Hub holds
+/// them.
+JobTotals totalsForJob({
+  required Map<String, dynamic> job,
+  required List<Map<String, dynamic>> tasks,
+  Map? tenantVat,
+}) {
+  final snapshot = job['vatSnapshot'] is Map ? job['vatSnapshot'] as Map : {};
+  final vatEnabled =
+      (job['vatEnabled'] ?? snapshot['enabled'] ?? tenantVat?['enabled']) ==
+      true;
+  final exempt =
+      job['customerVatExempt'] == true || job['vatExempt'] == true;
+  final pricesIncludeVAT =
+      (job['pricesIncludeVAT'] ??
+          snapshot['pricesIncludeVAT'] ??
+          tenantVat?['pricesIncludeVAT']) ==
+      true;
+  final defaultRate = _amount(
+    job['vatRate'] ??
+        snapshot['defaultRate'] ??
+        tenantVat?['defaultRate'] ??
+        20,
+  );
+  final chargesVat = vatEnabled && !exempt;
+
+  if (tasks.isEmpty) {
+    // The stored amount is what the customer pays, so the discount and VAT are
+    // already in it.
+    final stored = _amount(
+      job['renderAmount'] ?? job['totalAmount'] ?? job['amount'],
+    );
+    return jobTotals([
+      (amount: stored, vatRate: chargesVat ? defaultRate : 0),
+    ], pricesIncludeVAT: true);
+  }
+
+  return jobTotals(
+    tasks.map((task) {
+      final rate = task['vatRate'] ?? task['vat'] ?? task['vat_rate'];
+      return (
+        amount:
+            _amount(task['qty'] ?? task['quantity'] ?? 1) *
+            _amount(task['price']),
+        vatRate: !chargesVat
+            ? 0.0
+            : (rate == null || '$rate'.trim().isEmpty
+                  ? defaultRate
+                  : _amount(rate)),
+      );
+    }),
+    pricesIncludeVAT: pricesIncludeVAT,
+    discountType: job['discountType']?.toString(),
+    discountValue: _amount(job['discountValue']),
+  );
+}

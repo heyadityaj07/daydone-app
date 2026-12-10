@@ -1,3 +1,4 @@
+import 'package:day_done/model/money.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
 
@@ -549,54 +550,34 @@ class HomeJobModel {
         )
         .toList();
 
-    double rawNet = 0;
-    double rawVat = 0;
-    for (final task in activeTasks) {
-      final taskMap = Map<String, dynamic>.from(task as Map);
-      final lineTotal =
-          _parseDouble(taskMap['price']) *
-          _parseDouble(taskMap['quantity'], fallback: 1.0);
-      final rawRate =
-          taskMap['vatRate'] ?? taskMap['vat'] ?? taskMap['vat_rate'];
-      final rate = customerVatExempt
-          ? 0.0
-          : rawRate == null || rawRate.toString().trim().isEmpty
-          ? vatRate
-          : _parseDouble(rawRate);
-
-      if (!vatEnabled || rate <= 0) {
-        rawNet += lineTotal;
-      } else if (pricesIncludeVAT) {
-        final net = lineTotal / (1 + rate / 100);
-        rawNet += net;
-        rawVat += lineTotal - net;
-      } else {
-        rawNet += lineTotal;
-        rawVat += lineTotal * rate / 100;
-      }
-    }
-
+    // Without priced lines the stored total stands; it already has any
+    // discount in it.
     final hasPricedTasks = activeTasks.any(
       (task) => (task as Map).containsKey('price'),
     );
-    if (!hasPricedTasks) {
-      rawNet = totalAmount;
-      rawVat = 0;
-    }
+    if (!hasPricedTasks) return totalAmount;
 
-    final discountValue = this.discountValue ?? 0;
-    final discountType = this.discountType ?? 'percent';
-    final discountAmount = discountValue <= 0
-        ? 0.0
-        : discountType == 'percentage' || discountType == 'percent'
-        ? rawNet * discountValue / 100
-        : discountValue;
-    final discountedNet = (rawNet - discountAmount).clamp(
-      0.0,
-      double.infinity,
-    );
-    final discountedVat = rawNet > 0 ? rawVat * discountedNet / rawNet : 0.0;
-    return discountedNet + discountedVat;
+    return jobTotals(
+      activeTasks.map((task) {
+        final taskMap = Map<String, dynamic>.from(task as Map);
+        final rawRate =
+            taskMap['vatRate'] ?? taskMap['vat'] ?? taskMap['vat_rate'];
+        final rate = !vatEnabled || customerVatExempt
+            ? 0.0
+            : rawRate == null || rawRate.toString().trim().isEmpty
+            ? vatRate
+            : _parseDouble(rawRate);
+        return (
+          amount:
+              _parseDouble(taskMap['price']) *
+              _parseDouble(taskMap['quantity'], fallback: 1.0),
+          vatRate: rate,
+        );
+      }),
+      pricesIncludeVAT: pricesIncludeVAT,
+      discountType: discountType,
+      discountValue: discountValue ?? 0,
+    ).total;
   }
 
   HomeJobModel copyWith({
@@ -876,7 +857,9 @@ class HomeJobModel {
       'showDescriptionToEmployees': showDescriptionToEmployees,
       'worksOrder': worksOrder,
       'quoteMode': quoteMode,
-      'discountType': discountType,
+      // Stored as the web reads it; it ignores a discount saved as
+      // 'percentage'.
+      'discountType': discountType == 'percentage' ? 'percent' : discountType,
       'discountValue': discountValue,
       'hasQuote': hasQuote,
       'rejectionReason': rejectionReason,

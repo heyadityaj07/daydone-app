@@ -1570,7 +1570,10 @@ class QuoteTabView extends StatelessWidget {
             : (job.totalAmount > 0 ? job.totalAmount : tasksSum));
 
     String currentType = job.discountType == 'fixed' ? 'fixed' : 'percent';
-    double maxLimit = currentType == 'percent' ? 100.0 : rawTotal;
+    // A fixed discount comes off the prices as entered, so that is its limit.
+    double maxLimit = currentType == 'percent'
+        ? 100.0
+        : (activeTasks.isNotEmpty ? tasksSum : rawTotal);
 
     return Container(
       width: double.infinity,

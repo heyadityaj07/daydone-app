@@ -1,3 +1,4 @@
+import 'package:day_done/model/money.dart';
 import 'package:day_done/model/payment_update.dart';
 import 'package:day_done/services/job_payment_writer.dart';
 import 'dart:io';
@@ -370,6 +371,14 @@ class JobDetailsController extends GetxController {
               );
             }
           }
+        }
+
+        // A new discount changes the total. (Line item changes save it below.)
+        if (!_hasUnsavedTasks &&
+            jobData.value != null &&
+            (payload.containsKey('discountType') ||
+                payload.containsKey('discountValue'))) {
+          payload['totalAmount'] = totalAmount;
         }
 
         batch.update(jobRef, payload);
@@ -1529,22 +1538,6 @@ class JobDetailsController extends GetxController {
     return fallback;
   }
 
-  Map<String, double> calculateVAT(
-    double amount,
-    double vatRate,
-    bool pricesIncludeVAT,
-  ) {
-    if (pricesIncludeVAT) {
-      double netAmount = amount / (1 + vatRate / 100);
-      double vatAmount = amount - netAmount;
-      return {'net': netAmount, 'vat': vatAmount, 'gross': amount};
-    } else {
-      double vatAmount = amount * (vatRate / 100);
-      double grossAmount = amount + vatAmount;
-      return {'net': amount, 'vat': vatAmount, 'gross': grossAmount};
-    }
-  }
-
   Map<String, dynamic>? calculateJobVATBreakdown({
     List<Map<String, dynamic>>? tasks,
   }) {
@@ -1564,7 +1557,7 @@ class JobDetailsController extends GetxController {
         customerData['vatExempt'] == true ||
         rawJobData['customerVatExempt'] == true;
 
-    double rawNet = 0, rawVat = 0;
+    final lines = <PricedLine>[];
     final Set<double> rateSet = {};
 
     for (var task in activeTasks) {
@@ -1584,12 +1577,7 @@ class JobDetailsController extends GetxController {
           ? _asDouble(rawVatRate)
           : defaultRate;
       rateSet.add(rate);
-
-      final calc = rate > 0
-          ? calculateVAT(lineTotal, rate, pricesIncludeVAT)
-          : {'net': lineTotal, 'vat': 0.0, 'gross': lineTotal};
-      rawNet += calc['net']!;
-      rawVat += calc['vat']!;
+      lines.add((amount: lineTotal, vatRate: rate));
     }
 
     String rateLabel = "";
@@ -1599,31 +1587,19 @@ class JobDetailsController extends GetxController {
       rateLabel = "Mixed";
     }
 
-    final double discountValue = jobData.value?.discountValue ?? 0.0;
-    final String discountType = jobData.value?.discountType ?? 'percent';
-
-    double discountAmount = 0.0;
-    if (discountValue > 0) {
-      if (discountType == 'percent' || discountType == 'percentage') {
-        discountAmount = rawNet * (discountValue / 100);
-      } else {
-        discountAmount = discountValue;
-      }
-    }
-
-    double discountedNet = (rawNet - discountAmount).clamp(
-      0.0,
-      double.infinity,
+    final totals = jobTotals(
+      lines,
+      pricesIncludeVAT: pricesIncludeVAT,
+      discountType: jobData.value?.discountType,
+      discountValue: jobData.value?.discountValue ?? 0.0,
     );
-    double discountedVat = rawNet > 0 ? (rawVat / rawNet) * discountedNet : 0.0;
-    double finalGross = discountedNet + discountedVat;
 
     return {
-      'rawNet': rawNet,
-      'discountAmount': discountAmount,
-      'net': discountedNet,
-      'vat': discountedVat,
-      'gross': finalGross,
+      'rawNet': totals.subtotal,
+      'discountAmount': totals.discount,
+      'net': totals.subtotal - totals.discount,
+      'vat': totals.vat,
+      'gross': totals.total,
       'rateLabel': rateLabel,
     };
   }

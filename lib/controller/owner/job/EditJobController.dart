@@ -1,3 +1,4 @@
+import 'package:day_done/model/money.dart';
 import 'package:day_done/model/payment_update.dart';
 import 'dart:async';
 
@@ -503,35 +504,28 @@ class EditJobController extends GetxController {
   }
 
   void calculateTotals() {
-    double tempSubtotal = 0;
-    double tempVat = 0;
-    double tempGross = 0;
+    final lines = <PricedLine>[];
 
     for (var task in tasks) {
-      double lineTotal = task.lineTotal;
-
+      double rate = 0;
       if (vatEnabled.value && !customerVatExempt.value) {
-        double rate = task.vatRate ?? vatRate.value;
+        rate = task.vatRate ?? vatRate.value;
         task.vatRate = rate; // Ensure it's not null before saving
-        if (pricesIncludeVAT.value) {
-          double net = lineTotal / (1 + rate / 100);
-          tempVat += (lineTotal - net);
-          tempSubtotal += net;
-          tempGross += lineTotal;
-        } else {
-          tempVat += (lineTotal * rate / 100);
-          tempSubtotal += lineTotal;
-          tempGross += lineTotal + (lineTotal * rate / 100);
-        }
-      } else {
-        tempSubtotal += lineTotal;
-        tempGross += lineTotal;
       }
+      lines.add((amount: task.lineTotal, vatRate: rate));
     }
 
-    subtotal.value = tempSubtotal;
-    vatAmount.value = tempVat;
-    totalAmount.value = tempGross;
+    // The job keeps its overall discount while it is edited here.
+    final totals = jobTotals(
+      lines,
+      pricesIncludeVAT: pricesIncludeVAT.value,
+      discountType: jobData.value?.discountType,
+      discountValue: jobData.value?.discountValue ?? 0,
+    );
+
+    subtotal.value = totals.subtotal - totals.discount;
+    vatAmount.value = totals.vat;
+    totalAmount.value = totals.total;
     tasks.refresh();
   }
 

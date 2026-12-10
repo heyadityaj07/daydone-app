@@ -1540,91 +1540,14 @@ class InvoiceHubController extends GetxController {
 
       for (var job in jobs) {
         totalPaid += _toDouble(job['paidAmount']);
-        final Map<String, dynamic> snapshot = job['vatSnapshot'] ?? {};
-        final Map<String, dynamic> tenantVat = tenantInfo['vatSettings'] ?? {};
-
-        final bool vatEnabled =
-            job['vatEnabled'] ??
-            snapshot['enabled'] ??
-            tenantVat['enabled'] ??
-            false;
-        final bool isVatExempt =
-            job['customerVatExempt'] == true || job['vatExempt'] == true;
-        final bool pricesIncludeVAT =
-            job['pricesIncludeVAT'] ??
-            snapshot['pricesIncludeVAT'] ??
-            tenantVat['pricesIncludeVAT'] ??
-            false;
-        final double defaultRate = _toDouble(
-          job['vatRate'] ??
-              snapshot['defaultRate'] ??
-              tenantVat['defaultRate'] ??
-              20.0,
+        final totals = totalsForJob(
+          job: job,
+          tasks: getJobTasks(job, allFetchedTasks: allTasks),
+          tenantVat: tenantInfo['vatSettings'],
         );
-
-        final double discountVal = _toDouble(job['discountValue']);
-        final String discountType = job['discountType'] == 'percent'
-            ? 'percentage'
-            : (job['discountType'] ?? 'fixed');
-
-        double jobSubtotal = 0;
-        double jobVat = 0;
-
-        List<Map<String, dynamic>> jobTasks = getJobTasks(
-          job,
-          allFetchedTasks: allTasks,
-        );
-
-        if (jobTasks.isEmpty) {
-          // Fallback for jobs without tasks in the 'tasks' collection
-          final double jobPrice = _toDouble(
-            job['renderAmount'] ?? job['totalAmount'] ?? job['amount'],
-          );
-          if (vatEnabled && !isVatExempt) {
-            if (pricesIncludeVAT) {
-              final double net = jobPrice / (1 + defaultRate / 100);
-              jobVat += (jobPrice - net);
-              jobSubtotal += net;
-            } else {
-              jobVat += (jobPrice * defaultRate / 100);
-              jobSubtotal += jobPrice;
-            }
-          } else {
-            jobSubtotal += jobPrice;
-          }
-        } else {
-          for (var task in jobTasks) {
-            final double qty = _toDouble(task['qty'] ?? task['quantity'] ?? 1);
-            final double price = _toDouble(task['price']);
-            final double lineTotal = qty * price;
-            final double taskRate = _toDouble(task['vatRate'] ?? defaultRate);
-
-            if (vatEnabled && !isVatExempt) {
-              if (pricesIncludeVAT) {
-                final double net = lineTotal / (1 + taskRate / 100);
-                jobVat += (lineTotal - net);
-                jobSubtotal += net;
-              } else {
-                jobVat += (lineTotal * taskRate / 100);
-                jobSubtotal += lineTotal;
-              }
-            } else {
-              jobSubtotal += lineTotal;
-            }
-          }
-        }
-
-        totalSubtotal += jobSubtotal;
-        totalVat += jobVat;
-
-        if (discountVal > 0) {
-          final double jobWithVat = jobSubtotal + jobVat;
-          if (discountType == 'percentage') {
-            totalDiscount += jobWithVat * (discountVal / 100);
-          } else {
-            totalDiscount += discountVal;
-          }
-        }
+        totalSubtotal += totals.subtotal;
+        totalVat += totals.vat;
+        totalDiscount += totals.discount;
       }
 
       final double totalAmount = (totalSubtotal + totalVat - totalDiscount)

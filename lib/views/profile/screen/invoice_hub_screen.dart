@@ -1,3 +1,4 @@
+import 'package:day_done/model/money.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:day_done/configure/custom_snackbar.dart';
 import 'package:day_done/configure/frontfamily.dart';
@@ -1375,81 +1376,22 @@ class BulkPreviewDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = ThemeConfig(context);
-    double calculatedSubtotal = 0;
-    double calculatedVat = 0;
+    double subtotal = 0;
+    double discountAmount = 0;
+    double vatAmount = 0;
 
     for (var job in jobs) {
-      final Map<String, dynamic> snapshot = job['vatSnapshot'] ?? {};
-      final Map<String, dynamic> tenantVat = tenantInfo['vatSettings'] ?? {};
-      final bool vatEnabled =
-          job['vatEnabled'] ??
-          snapshot['enabled'] ??
-          tenantVat['enabled'] ??
-          false;
-      final bool isVatExempt =
-          job['customerVatExempt'] == true || job['vatExempt'] == true;
-      final bool pricesIncludeVAT =
-          job['pricesIncludeVAT'] ??
-          snapshot['pricesIncludeVAT'] ??
-          tenantVat['pricesIncludeVAT'] ??
-          false;
-      final double defaultVatRate =
-          (job['vatRate'] ??
-                  snapshot['defaultRate'] ??
-                  tenantVat['defaultRate'] ??
-                  20.0)
-              .toDouble();
-
-      final List<Map<String, dynamic>> jobTasks = controller.getJobTasks(job);
-      if (jobTasks.isEmpty) {
-        // Fallback if no tasks found
-        final double jobPrice =
-            (job['renderAmount'] ?? job['totalAmount'] ?? job['amount'] ?? 0.0)
-                .toDouble();
-        if (vatEnabled && !isVatExempt) {
-          if (pricesIncludeVAT) {
-            final double net = jobPrice / (1 + defaultVatRate / 100);
-            calculatedVat += (jobPrice - net);
-            calculatedSubtotal += net;
-          } else {
-            calculatedVat += (jobPrice * defaultVatRate / 100);
-            calculatedSubtotal += jobPrice;
-          }
-        } else {
-          calculatedSubtotal += jobPrice;
-        }
-        continue;
-      }
-
-      for (var task in jobTasks) {
-        final double qty = (task['qty'] ?? task['quantity'] ?? 1).toDouble();
-        final double price = (task['price'] ?? 0.0).toDouble();
-        final double lineTotal = qty * price;
-        final double taskRate =
-            (task['vatRate'] ??
-                    task['vat'] ??
-                    task['vat_rate'] ??
-                    defaultVatRate)
-                .toDouble();
-
-        if (vatEnabled && !isVatExempt) {
-          if (pricesIncludeVAT) {
-            final double net = lineTotal / (1 + taskRate / 100);
-            calculatedVat += (lineTotal - net);
-            calculatedSubtotal += net;
-          } else {
-            calculatedVat += (lineTotal * taskRate / 100);
-            calculatedSubtotal += lineTotal;
-          }
-        } else {
-          calculatedSubtotal += lineTotal;
-        }
-      }
+      final totals = totalsForJob(
+        job: job,
+        tasks: controller.getJobTasks(job),
+        tenantVat: tenantInfo['vatSettings'],
+      );
+      subtotal += totals.subtotal;
+      discountAmount += totals.discount;
+      vatAmount += totals.vat;
     }
 
-    final double subtotal = calculatedSubtotal;
-    final double vatAmount = calculatedVat;
-    final double totalAmount = subtotal + vatAmount;
+    final double totalAmount = subtotal - discountAmount + vatAmount;
     final bool hasVat = vatAmount > 0;
 
     return Dialog(
@@ -1987,6 +1929,25 @@ class BulkPreviewDialog extends StatelessWidget {
                       ),
                     ],
                   ),
+                  if (discountAmount > 0) ...[
+                    4.height,
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          "Discount:",
+                          style: outfitTextStyle(
+                            fontSize: 12,
+                            color: theme.subtitleColor,
+                          ),
+                        ),
+                        Text(
+                          "-${NumberFormat.currency(locale: "en_GB", symbol: "£").format(discountAmount)}",
+                          style: outfitBold(fontSize: 14, color: Colors.red),
+                        ),
+                      ],
+                    ),
+                  ],
                   if (hasVat) ...[
                     4.height,
                     Row(
@@ -2212,24 +2173,11 @@ class InvoicePreviewDialog extends StatelessWidget {
     final Map<String, dynamic> snapshot = job['vatSnapshot'] ?? {};
     final Map<String, dynamic> tenantVat = tenantInfo['vatSettings'] ?? {};
 
-    final bool tenantVatEnabled =
-        tenantVat['enabled'] == true ||
-        tenantVat['isVatRegistered'] == true ||
-        tenantInfo['isVatRegistered'] == true;
-
     final bool vatEnabled =
-        tenantVatEnabled &&
-        (job['vatEnabled'] ??
-            snapshot['enabled'] ??
-            tenantVat['enabled'] ??
-            false);
+        (job['vatEnabled'] ?? snapshot['enabled'] ?? tenantVat['enabled']) ==
+        true;
     final bool isVatExempt =
         job['customerVatExempt'] == true || job['vatExempt'] == true;
-    final bool pricesIncludeVAT =
-        job['pricesIncludeVAT'] ??
-        snapshot['pricesIncludeVAT'] ??
-        tenantVat['pricesIncludeVAT'] ??
-        false;
     final double defaultVatRate = _toDouble(
       job['vatRate'] ??
           snapshot['defaultRate'] ??
@@ -2245,69 +2193,20 @@ class InvoicePreviewDialog extends StatelessWidget {
     final List<Map<String, dynamic>> displayTasks =
         List<Map<String, dynamic>>.from(effectiveTasks);
 
-    double calculatedSubtotal = 0;
-    double calculatedVat = 0;
+    final totals = totalsForJob(
+      job: job,
+      tasks: effectiveTasks,
+      tenantVat: tenantVat,
+    );
+    final double subtotal = totals.subtotal;
+    final double vatAmount = totals.vat;
+    final double discountAmount = totals.discount;
+    final double totalWithVat = totals.total;
 
-    if (effectiveTasks.isEmpty) {
-      final double jobPrice = _toDouble(
-        job['renderAmount'] ?? job['totalAmount'] ?? job['amount'],
-      );
-      if (vatEnabled && !isVatExempt) {
-        if (pricesIncludeVAT) {
-          final double net = jobPrice / (1 + defaultVatRate / 100);
-          calculatedVat += (jobPrice - net);
-          calculatedSubtotal += net;
-        } else {
-          calculatedVat += (jobPrice * defaultVatRate / 100);
-          calculatedSubtotal += jobPrice;
-        }
-      } else {
-        calculatedSubtotal += jobPrice;
-      }
-    } else {
-      for (var task in effectiveTasks) {
-        final double qty = _toDouble(task['qty'] ?? task['quantity'] ?? 1);
-        final double price = _toDouble(task['price']);
-        final double lineTotal = qty * price;
-        final double taskRate = _toDouble(
-          task['vatRate'] ?? task['vat'] ?? task['vat_rate'] ?? defaultVatRate,
-        );
-
-        if (vatEnabled && !isVatExempt) {
-          if (pricesIncludeVAT) {
-            final double net = lineTotal / (1 + taskRate / 100);
-            calculatedVat += (lineTotal - net);
-            calculatedSubtotal += net;
-          } else {
-            calculatedVat += (lineTotal * taskRate / 100);
-            calculatedSubtotal += lineTotal;
-          }
-        } else {
-          calculatedSubtotal += lineTotal;
-        }
-      }
-    }
-
-    final double subtotal = calculatedSubtotal;
-    final double vatAmount = calculatedVat;
-    double totalWithVat = subtotal + vatAmount;
-
-    // --- APPLY DISCOUNT LOGIC ---
     final double discountVal = _toDouble(job['discountValue']);
-    final String discountType = job['discountType'] == 'percent'
-        ? 'percentage'
-        : (job['discountType'] ?? 'fixed');
-
-    double discountAmount = 0.0;
-    if (discountVal > 0) {
-      if (discountType == 'percentage') {
-        discountAmount = totalWithVat * (discountVal / 100);
-      } else {
-        discountAmount = discountVal;
-      }
-      totalWithVat -= discountAmount;
-    }
-    // ----------------------------
+    final String discountType = job['discountType'] == 'fixed'
+        ? 'fixed'
+        : 'percentage';
 
     final String vatRateLabel = isVatExempt
         ? "Exempt"
