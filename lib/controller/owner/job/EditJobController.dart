@@ -1,3 +1,4 @@
+import 'package:day_done/model/payment_update.dart';
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -1266,7 +1267,7 @@ class EditJobController extends GetxController {
       await _db
           .collection('jobs')
           .doc(jobData.value!.id)
-          .update(updatedJob.toMap());
+          .update(withoutServerOwnedFields(updatedJob.toMap()));
 
       // Check if recurring settings changed for an existing series
       bool recurringSettingsChanged = false;

@@ -1,9 +1,11 @@
-import 'dart:convert';
+import 'package:day_done/model/payment_update.dart';
+import 'package:day_done/services/job_payment_writer.dart';
 import 'dart:io';
 
 import 'package:archive/archive_io.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:day_done/services/invoice_delivery.dart';
 import 'package:day_done/configure/api_config.dart';
 import 'package:day_done/configure/color.dart';
 import 'package:day_done/configure/custom_snackbar.dart';
@@ -2101,12 +2103,6 @@ class JobDetailsController extends GetxController {
         type: SnackType.success,
       );
 
-      // Auto-send invoice (sendInvoiceEmail cloud function) if enabled
-      if (newStatus == 'completed') {
-        // Runs in background so the status UI is not blocked
-        _autoSendInvoiceOnComplete();
-      }
-
       // Notify assigned employees
       final List<String> targetIds = List<String>.from(
         job.assignedEmployees ?? [],
@@ -2982,7 +2978,7 @@ class JobDetailsController extends GetxController {
         await Future.delayed(Duration(milliseconds: 550 - elapsed1));
       }
 
-      // ── Step 2: Creating invoice ────────────────────────────
+      // ── Step 2: Preparing invoice ───────────────────────────
       completionStep.value = 2;
       final step2Start = DateTime.now();
 
@@ -2996,21 +2992,12 @@ class JobDetailsController extends GetxController {
         await Future.delayed(Duration(milliseconds: 550 - elapsed2));
       }
 
-      // ── Step 3: Sending invoice to customer ─────────────────
+      // ── Step 3: Applying invoice settings ───────────────────
       completionStep.value = 3;
       final step3Start = DateTime.now();
 
-      final autoSet = tenantData['automationSettings'] as Map?;
-      final bool sendInvoiceEnabled =
-          autoSet?['sendInvoiceOnComplete'] != false;
-
-      if (sendInvoiceEnabled) {
-        try {
-          await sendInvoiceCloudFn(isAutoSend: true, showSnackbar: false);
-        } catch (e) {
-          debugPrint("Auto send invoice error (non-fatal): $e");
-        }
-      }
+      // The invoice is generated, synced to Xero and delivered by the backend's
+      // job-completion trigger. Sending from here too duplicated it.
 
       final elapsed3 = DateTime.now().difference(step3Start).inMilliseconds;
       if (elapsed3 < 600) {
@@ -3819,19 +3806,19 @@ class JobDetailsController extends GetxController {
     final job = jobData.value;
     if (job == null) return;
     try {
-      String invoiceType = 'full';
-      if (job.paymentTerms.startsWith('deposit_')) {
-        invoiceType = amountPaid == 0 ? 'deposit' : 'final';
-      }
+      final invoiceType = paymentStageFor(
+        total: totalAmount,
+        paid: amountPaid,
+        terms: job.paymentTerms,
+      );
 
       final effectiveTenantId =
           tenantId.isNotEmpty ? tenantId : job.tenantId;
-      final invoiceMatch = await PaymentIdentityService.selectPaymentInvoice(
+      final invoiceDocId = await PaymentIdentityService.selectPaymentInvoice(
         jobId: job.id,
         tenantId: effectiveTenantId,
         invoiceType: invoiceType,
       );
-      final invoiceDocId = invoiceMatch?['invoiceDocumentId'] as String?;
       final invoiceAllocation = PaymentIdentityService.buildInvoiceAllocation(
         invoiceDocumentId: invoiceDocId,
         invoiceType: invoiceType,
@@ -3858,34 +3845,23 @@ class JobDetailsController extends GetxController {
         referenceNumber: referenceNumber.isNotEmpty ? referenceNumber : null,
       ).toMap();
 
-      final currentRecords = List<dynamic>.from(job.paymentRecords ?? []);
-      currentRecords.add(record);
-
-      final newPaid = currentRecords
-          .where((r) => r['status'] == 'verified' || r['status'] == 'succeeded')
-          .fold(0.0, (s, r) => s + (r['amount'] as num? ?? 0).toDouble());
-
-      final newRemaining = (totalAmount - newPaid).clamp(0, double.infinity);
-      String newStatus = 'pending';
-      if (newPaid >= totalAmount) {
-        newStatus = 'paid';
-      } else if (newPaid > 0)
-        newStatus = 'partial';
-
-      await _db.collection('jobs').doc(job.id).update({
-        'paymentRecords': currentRecords,
-        'paymentStatus': newStatus,
-        'remainingAmount': newRemaining,
-        'amountPaid': newPaid, // Sync denormalized field
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+      final fields = await updateJobPayments(
+        _db,
+        job.id,
+        (current) => addPayment(current, record),
+        tenantId: effectiveTenantId,
+      );
 
       // Optimistic local update to ensure immediate UI feedback
-      jobData.value = job.copyWith(
-        paymentRecords: currentRecords,
-        paymentStatus: newStatus,
-        remainingAmount: newRemaining.toDouble(),
-        amountPaid: newPaid,
+      jobData.value = (jobData.value ?? job).copyWith(
+        paymentRecords: List<Map<String, dynamic>>.from(
+          (fields['paymentRecords'] as List).map(
+            (r) => Map<String, dynamic>.from(r as Map),
+          ),
+        ),
+        paymentStatus: fields['paymentStatus'] as String,
+        remainingAmount: fields['remainingAmount'] as double,
+        amountPaid: fields['amountPaid'] as double,
       );
       jobData.refresh();
 
@@ -3910,54 +3886,26 @@ class JobDetailsController extends GetxController {
     final job = jobData.value;
     if (job == null) return;
     try {
-      final records = List<dynamic>.from(job.paymentRecords ?? []);
-      // Find the matching record by paymentRecordId or status + amount
-      for (int i = 0; i < records.length; i++) {
-        final r = records[i];
-        final bool idMatches = paymentRecord['paymentRecordId'] != null &&
-            r['paymentRecordId'] != null &&
-            r['paymentRecordId'].toString().isNotEmpty &&
-            r['paymentRecordId'] == paymentRecord['paymentRecordId'];
-        final bool statusAndAmountMatch = (r['status'] == 'pending_verification' &&
-            r['amount'] == paymentRecord['amount']);
-
-        if (idMatches || statusAndAmountMatch) {
-          final recordMap = Map<String, dynamic>.from(r);
-          if (recordMap['paymentRecordId'] == null ||
-              recordMap['paymentRecordId'].toString().isEmpty) {
-            recordMap['paymentRecordId'] =
-                PaymentIdentityService.createPaymentRecordId('pay');
-          }
-          final currentUid = AppPreferences.getUserId() ??
-              FirebaseAuth.instance.currentUser?.uid ??
-              '';
-          records[i] = {
-            ...recordMap,
-            'status': approve ? 'verified' : 'rejected',
-            approve ? 'verifiedAt' : 'rejectedAt': Timestamp.now(),
-            approve ? 'verifiedBy' : 'rejectedBy': currentUid,
-          };
-          break;
-        }
-      }
-
-      final newPaid = records
-          .where((r) => r['status'] == 'verified' || r['status'] == 'succeeded')
-          .fold(0.0, (s, r) => s + (r['amount'] as num? ?? 0).toDouble());
-
-      final newRemaining = (totalAmount - newPaid).clamp(0, double.infinity);
-      String newStatus = 'pending';
-      if (newPaid >= totalAmount) {
-        newStatus = 'paid';
-      } else if (newPaid > 0)
-        newStatus = 'partial';
-
-      await _db.collection('jobs').doc(job.id).update({
-        'paymentRecords': records,
-        'paymentStatus': approve ? newStatus : job.paymentStatus,
-        'remainingAmount': newRemaining,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+      final userId = AppPreferences.getUserId() ??
+          FirebaseAuth.instance.currentUser?.uid ??
+          '';
+      await updateJobPayments(
+        _db,
+        job.id,
+        (current) => decidePayment(
+          current,
+          index: findPendingPayment(
+            current['paymentRecords'] as List? ?? const [],
+            paymentRecord,
+          ),
+          approve: approve,
+          userId: userId,
+          decidedAt: Timestamp.now(),
+          rejectionReason: paymentRecord['rejectionReason']?.toString(),
+          newRecordId: PaymentIdentityService.createPaymentRecordId('pay'),
+        ),
+        tenantId: tenantId,
+      );
 
       AppSnackbar().show(
         title: approve ? 'Payment Verified' : 'Payment Rejected',
@@ -5136,373 +5084,9 @@ class JobDetailsController extends GetxController {
     }
   }
 
-  /// True if completed job is awaiting invoice issuance before Xero sync (F10)
-  bool get shouldShowAwaitingIssuanceNotice {
-    final job = jobData.value;
-    if (job == null || job.status.toLowerCase() != 'completed') return false;
-    final accounting = tenantData['accountingIntegration'] as Map?;
-    final bool isXeroConnected = accounting?['connected'] == true;
-    final bool autoSync = accounting?['autoSync'] == true;
-    final autoSet = tenantData['automationSettings'] as Map?;
-    final bool autoSendEnabled = autoSet?['sendInvoiceOnComplete'] != false;
-    return isXeroConnected && autoSync && !autoSendEnabled;
-  }
-
-  /// Called right after a job is marked as completed.
-  /// Re-fetches tenant settings (they may have changed since the screen
-  /// was opened) and triggers the `sendInvoiceEmail` cloud function when
-  /// "Send invoice on job completion" is enabled.
-  ///
-  Future<void> _autoSendInvoiceOnComplete() async {
-    try {
-      await _fetchTenant();
-      final autoSet = tenantData['automationSettings'] as Map?;
-      // Missing value is treated as enabled (matches Profile settings default)
-      final bool enabled = autoSet?['sendInvoiceOnComplete'] != false;
-      if (!enabled) {
-        final accounting = tenantData['accountingIntegration'] as Map?;
-        final bool isXeroConnected = accounting?['connected'] == true;
-        final bool autoSync = accounting?['autoSync'] == true;
-        if (isXeroConnected && autoSync) {
-          AppSnackbar().show(
-            title: 'Awaiting Invoice Issuance',
-            message:
-                'Job completed. Issue or send the invoice to trigger Xero sync.',
-            type: SnackType.info,
-          );
-        }
-        return;
-      }
-      await sendInvoiceCloudFn(isAutoSend: true);
-    } catch (e) {
-      debugPrint('Auto-send invoice on complete failed: $e');
-    }
-  }
-
-  String _friendlyInvoiceError(Object e) {
-    if (e is FirebaseFunctionsException) {
-      final msg = (e.message ?? '').trim();
-      if (msg.isNotEmpty &&
-          msg.toUpperCase() != 'INTERNAL' &&
-          msg.length < 120) {
-        return msg;
-      }
-      switch (e.code) {
-        case 'unavailable':
-        case 'deadline-exceeded':
-          return 'Network issue. Please check your connection and try again.';
-        case 'permission-denied':
-        case 'unauthenticated':
-          return 'You do not have permission to send this invoice.';
-        default:
-          return 'Could not send the invoice. Please try again.';
-      }
-    }
-    final raw = e.toString().replaceFirst('Exception: ', '').trim();
-    if (raw.length < 120 && !raw.contains('#0')) return raw;
-    return 'Could not send the invoice. Please try again.';
-  }
-
-  Future<void> sendInvoiceCloudFn({
-    bool isAutoSend = false,
-    bool showSnackbar = true,
-  }) async {
-    final job = jobData.value;
-    if (job == null || isSendingInvoice.value) return;
-
-    isSendingInvoice.value = true;
-    try {
-      // Ensure tenant data is loaded
-      if (tenantData.isEmpty) {
-        await _fetchTenant();
-      }
-
-      // 1. Ensure customer data is loaded with ID
-      if (customerData.isEmpty && job.customerId.isNotEmpty) {
-        await _fetchCustomer(job.customerId);
-      }
-
-      final Map<String, dynamic> resolvedCustomer = customerData.isNotEmpty
-          ? Map<String, dynamic>.from(customerData)
-          : {};
-
-      // Ensure ID is present for Cloud Functions
-      if (!resolvedCustomer.containsKey('id') && job.customerId.isNotEmpty) {
-        resolvedCustomer['id'] = job.customerId;
-      }
-
-      final String custName =
-          resolvedCustomer['fullName'] ??
-          resolvedCustomer['name'] ??
-          job.customerName;
-
-      if (custName.isNotEmpty) {
-        resolvedCustomer['fullName'] = custName;
-        resolvedCustomer['name'] = custName;
-      } else {
-        resolvedCustomer['fullName'] = 'Customer';
-        resolvedCustomer['name'] = 'Customer';
-      }
-
-      resolvedCustomer['email'] = resolvedCustomer['email'] ?? '';
-      resolvedCustomer['phone'] =
-          resolvedCustomer['phone'] ?? resolvedCustomer['phoneNumber'] ?? '';
-      resolvedCustomer['address'] =
-          resolvedCustomer['address'] ?? job.customerAddress;
-
-      // 2. Calculate invoice amounts and type
-      double amountForPaymentLink = remainingAmount;
-      String invoiceType = 'full';
-
-      if (job.paymentTerms.startsWith("deposit_")) {
-        if (amountPaid == 0) {
-          invoiceType = 'deposit';
-          final depositPercentage = job.paymentTerms == "deposit_10"
-              ? 0.10
-              : 0.50;
-          amountForPaymentLink = totalAmount * depositPercentage;
-        } else {
-          invoiceType = 'final';
-          amountForPaymentLink = remainingAmount;
-        }
-      }
-
-      // 3. Handle Communication Preferences
-      // Default to email only if preferences are missing
-      bool sendEmail = true;
-      bool sendSMS = false;
-
-      final prefs = tenantData['communicationPreferences'];
-      if (prefs != null) {
-        final invPrefs = prefs['invoice'];
-        if (invPrefs != null) {
-          sendEmail = invPrefs['email'] ?? true;
-          sendSMS = invPrefs['sms'] ?? false;
-        }
-      }
-
-      // Validate prerequisites
-      if (sendSMS) {
-        final phone = resolvedCustomer['phone'] as String?;
-        final credits =
-            int.tryParse(tenantData['credits']?.toString() ?? '0') ?? 0;
-        if (phone == null || phone.isEmpty || credits < 1) {
-          sendSMS = false;
-        }
-      }
-
-      if (sendEmail && (resolvedCustomer['email'] as String).isEmpty) {
-        sendEmail = false;
-      }
-
-      if (!sendEmail && !sendSMS) {
-        throw Exception(
-          isAutoSend
-              ? "Job completed, but the invoice was not sent: customer has no email or phone."
-              : "No valid communication method (email/sms) available for this customer.",
-        );
-      }
-
-      // 4. Create Payment Link if applicable
-      String? paymentLinkUrl;
-      final allowedMethods = job.allowedPaymentMethods ?? [];
-      final bool isOnlinePaymentAllowed =
-          allowedMethods.contains('bank_transfer') ||
-          allowedMethods.contains('online_payment') ||
-          allowedMethods.contains('card_payment');
-      final stripe = tenantData['stripe'] as Map<String, dynamic>?;
-      final bool isStripeConnected =
-          (stripe != null &&
-              (stripe['payoutsEnabled'] == true ||
-                  stripe['chargesEnabled'] == true ||
-                  (stripe['accountId'] != null &&
-                      stripe['accountId'].toString().isNotEmpty))) ||
-          tenantData['isStripeConnected'] == true;
-
-      final String effectiveTenantId =
-          (job.tenantId.isNotEmpty
-                  ? job.tenantId
-                  : (tenantData['id']?.toString().isNotEmpty == true
-                        ? tenantData['id'].toString()
-                        : tenantId))
-              .trim();
-      final double cleanAmount = double.parse(
-        amountForPaymentLink.clamp(0.0, 9999999.0).toStringAsFixed(2),
-      );
-      final String recordId = job.id.trim();
-      final String jobTitle = job.title.trim();
-      final String description = jobTitle.isNotEmpty
-          ? 'Payment for Job: $jobTitle'
-          : (job.jobReference.isNotEmpty
-                ? 'Payment for Job ${job.jobReference}'
-                : 'Payment for Job: $recordId');
-
-      if (isOnlinePaymentAllowed &&
-          isStripeConnected &&
-          effectiveTenantId.isNotEmpty &&
-          recordId.isNotEmpty &&
-          cleanAmount >= 0.50) {
-        final Map<String, dynamic> paymentLinkPayload = {
-          'tenantId': effectiveTenantId,
-          'amount': cleanAmount,
-          'description': description,
-          'recordId': recordId,
-          'recordType': 'job',
-        };
-
-        // 1. Try Firebase callable first (native SDK handles auth and active project)
-        try {
-          debugPrint(
-            "Invoking createConnectPaymentLink callable with payload: $paymentLinkPayload",
-          );
-          final callable = FirebaseFunctions.instance.httpsCallable(
-            'createConnectPaymentLink',
-          );
-          final res = await callable.call(paymentLinkPayload);
-          debugPrint("createConnectPaymentLink callable response: ${res.data}");
-          if (res.data != null) {
-            if (res.data is Map) {
-              final map = res.data as Map;
-              paymentLinkUrl =
-                  (map['url'] ??
-                          map['paymentLink'] ??
-                          map['data']?['url'] ??
-                          map['result']?['url'])
-                      ?.toString();
-            } else if (res.data is String &&
-                res.data.toString().startsWith('http')) {
-              paymentLinkUrl = res.data.toString();
-            }
-          }
-        } catch (e) {
-          debugPrint("Payment link callable error: $e");
-        }
-
-        // 2. Fallback to HTTP POST
-        if (paymentLinkUrl == null || paymentLinkUrl.isEmpty) {
-          try {
-            final user = FirebaseAuth.instance.currentUser;
-            final token = await user?.getIdToken();
-            final headers = <String, String>{
-              'Content-Type': 'application/json',
-              if (token != null) 'Authorization': 'Bearer $token',
-            };
-            final linkResp = await http.post(
-              Uri.parse(ApiConfig.createConnectPaymentLinkUrl),
-              headers: headers,
-              body: jsonEncode({'data': paymentLinkPayload}),
-            );
-
-            debugPrint(
-              "Payment link HTTP fallback status: ${linkResp.statusCode}, body: ${linkResp.body}",
-            );
-
-            if (linkResp.statusCode == 200) {
-              final linkData = jsonDecode(linkResp.body);
-              if (linkData is Map) {
-                final resultObj =
-                    linkData['result'] ?? linkData['data'] ?? linkData;
-                if (resultObj is Map) {
-                  paymentLinkUrl =
-                      (resultObj['url'] ??
-                              resultObj['paymentLink'] ??
-                              resultObj['data']?['url'])
-                          ?.toString();
-                } else if (resultObj is String &&
-                    resultObj.startsWith('http')) {
-                  paymentLinkUrl = resultObj;
-                }
-              }
-            }
-          } catch (e) {
-            debugPrint("Payment link HTTP fallback error: $e");
-          }
-        }
-      }
-
-      // 5. Prepare Payload
-      final Map<String, dynamic> jobMap = Map<String, dynamic>.from(
-        job.toMap(),
-      );
-      jobMap['id'] = job.id;
-      if (paymentLinkUrl != null && paymentLinkUrl.isNotEmpty) {
-        jobMap['paymentLink'] = paymentLinkUrl;
-      }
-      if (isAutoSend) {
-        // Local job may not yet reflect the new status from Firestore
-        jobMap['status'] = 'completed';
-        jobMap['completedAt'] ??= DateTime.now();
-      }
-
-      final invoiceData = _sanitizeData({
-        'job': jobMap,
-        'tasks': jobTasks,
-        'tenantData': {...tenantData, 'id': effectiveTenantId},
-        'invoiceType': invoiceType,
-        'customerData': resolvedCustomer,
-        'paymentLink': paymentLinkUrl,
-        'frontendUrl': ApiConfig.webUrl,
-        'communicationMethod': {'email': sendEmail, 'sms': sendSMS},
-      });
-
-      // 6. Send via Cloud Functions
-      final List<Future<void>> sendPromises = [];
-
-      if (sendEmail) {
-        sendPromises.add(
-          FirebaseFunctions.instance
-              .httpsCallable('sendInvoiceEmail')
-              .call(invoiceData),
-        );
-      }
-
-      if (sendSMS) {
-        sendPromises.add(
-          FirebaseFunctions.instance
-              .httpsCallable('sendInvoiceSMS')
-              .call(invoiceData),
-        );
-      }
-
-      await Future.wait(sendPromises);
-
-      // 7. Update Job Status
-      invoiceSent.value = true;
-      final updateData = <String, dynamic>{
-        'invoiceSent': true,
-        'invoiceSentAt': FieldValue.serverTimestamp(),
-      };
-      if (paymentLinkUrl != null && paymentLinkUrl.isNotEmpty) {
-        updateData['paymentLink'] = paymentLinkUrl;
-      }
-      await _db.collection('jobs').doc(job.id).update(updateData);
-
-      if (showSnackbar) {
-        AppSnackbar().show(
-          title: 'Invoice Sent',
-          message: isAutoSend
-              ? 'Invoice sent to the customer automatically.'
-              : 'Invoice sent successfully!',
-          type: SnackType.success,
-        );
-      }
-    } catch (e) {
-      debugPrint('sendInvoiceCloudFn error: $e');
-      if (showSnackbar) {
-        AppSnackbar().show(
-          title: 'Invoice Not Sent',
-          message: _friendlyInvoiceError(e),
-          type: isAutoSend ? SnackType.warning : SnackType.error,
-        );
-      }
-    } finally {
-      isSendingInvoice.value = false;
-    }
-  }
-
   Future<void> resendReceiptEmail(String receiptNumber) async {
     final job = jobData.value;
-    if (job == null) return;
+    if (job == null || isResendingReceipt.value) return;
 
     resendingReceiptId.value = receiptNumber;
     isResendingReceipt.value = true;
@@ -5517,11 +5101,17 @@ class JobDetailsController extends GetxController {
           message: 'Receipt resent successfully!',
           type: SnackType.success,
         );
+      } else {
+        AppSnackbar().show(
+          title: 'Error',
+          message: 'The receipt could not be resent.',
+          type: SnackType.error,
+        );
       }
     } catch (e) {
       AppSnackbar().show(
         title: 'Error',
-        message: 'Failed to resend receipt: $e',
+        message: 'Failed to resend receipt: ${backendErrorMessage(e)}',
         type: SnackType.error,
       );
     } finally {

@@ -67,30 +67,18 @@ class _XeroSettingsSheetState extends State<XeroSettingsSheet> {
           _controller.accountingPaymentAccountCode.value;
       final savedId = _controller.accountingPaymentAccountId.value;
 
-      XeroAccount? matched;
-      if (savedCode.isNotEmpty) {
-        matched = res.accounts.firstWhereOrNull(
-          (a) =>
-              (a.code.isNotEmpty && a.code == savedCode) ||
-              a.accountId == savedCode,
-        );
-      }
-      if (matched == null && savedId.isNotEmpty) {
-        matched =
-            res.accounts.firstWhereOrNull((a) => a.accountId == savedId);
-      }
-      if (matched == null && res.accounts.length == 1) {
-        matched = res.accounts.first;
-      }
+      final matched = findXeroAccount(
+            res.accounts,
+            savedId: savedId,
+            savedCode: savedCode,
+          ) ??
+          (res.accounts.length == 1 ? res.accounts.first : null);
 
-      String? expenseCode = res.selectedExpenseAccountCode ??
-          _controller.accountingExpenseAccountCode.value;
-      if (expenseCode.isEmpty) expenseCode = null;
-      if (expenseCode == null && res.expenseAccounts.length == 1) {
-        final firstExp = res.expenseAccounts.first;
-        expenseCode =
-            firstExp.code.isNotEmpty ? firstExp.code : firstExp.accountId;
-      }
+      final expenseCode = resolveXeroExpenseCode(
+        res.expenseAccounts,
+        res.selectedExpenseAccountCode ??
+            _controller.accountingExpenseAccountCode.value,
+      );
 
       if (!mounted) return;
       setState(() {
@@ -112,6 +100,23 @@ class _XeroSettingsSheetState extends State<XeroSettingsSheet> {
 
   Future<void> _saveSettings() async {
     if (_isSaving) return;
+
+    final selectionError = xeroAccountSelectionError(
+      paymentAccounts: _paymentAccounts,
+      hasPaymentAccount: (_selectedPaymentAccountId ?? '').isNotEmpty,
+      feesEnabled: _paymentFeesEnabled,
+      expenseAccounts: _expenseAccounts,
+      expenseCode: _selectedExpenseCode,
+    );
+    if (selectionError != null) {
+      AppSnackbar().show(
+        title: 'Selection Required',
+        message: selectionError,
+        type: SnackType.warning,
+      );
+      return;
+    }
+
     setState(() => _isSaving = true);
 
     try {
@@ -122,11 +127,8 @@ class _XeroSettingsSheetState extends State<XeroSettingsSheet> {
           (a) => _accountKey(a) == _selectedPaymentAccountId,
         );
         if (selectedAcc != null) {
-          final paymentCode = selectedAcc.code.isNotEmpty
-              ? selectedAcc.code
-              : selectedAcc.accountId;
           await _controller.saveXeroAccountCodes(
-            paymentAccountCode: paymentCode,
+            paymentAccountCode: selectedAcc.code,
             expenseAccountCode: _selectedExpenseCode ??
                 _controller.accountingExpenseAccountCode.value,
             paymentAccountId: selectedAcc.accountId,
@@ -135,7 +137,7 @@ class _XeroSettingsSheetState extends State<XeroSettingsSheet> {
         }
       }
 
-      await _controller.updateAccountingSettings(
+      final saved = await _controller.updateAccountingSettings(
         autoSync: _autoSync,
         syncInvoicesOnly: _controller.accountingSyncInvoicesOnly.value,
         syncCustomers: _controller.accountingSyncCustomers.value,
@@ -148,6 +150,7 @@ class _XeroSettingsSheetState extends State<XeroSettingsSheet> {
         paymentFixedFee: _controller.accountingPaymentFixedFee.value,
         expenseAccountCode: _selectedExpenseCode,
       );
+      if (!saved) throw 'Please check your connection and try again.';
 
       if (mounted) {
         Get.back();

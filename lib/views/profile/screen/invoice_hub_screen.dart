@@ -1110,8 +1110,8 @@ class InvoiceHubScreen extends GetView<InvoiceHubController> {
                 ),
                 if (controller.isXeroConnected) ...[
                   8.width,
-                  Builder(
-                    builder: (context) {
+                  Obx(
+                    () {
                       final invoice = controller.getInvoiceForJob(jobId);
                       final state = deriveXeroSyncState(
                         isXeroConnected: controller.isXeroConnected,
@@ -1212,7 +1212,12 @@ class InvoiceHubScreen extends GetView<InvoiceHubController> {
                   Icons.send_rounded,
                   Colors.white,
                   const Color(0xFF111827),
-                  () => _showPreviewModal(context, job, group),
+                  () => _showPreviewModal(
+                    context,
+                    job,
+                    group,
+                    fromPreview: false,
+                  ),
                   border: Border.all(color: theme.dividerColor),
                   isSendIcon: true,
                 ),
@@ -1281,8 +1286,9 @@ class InvoiceHubScreen extends GetView<InvoiceHubController> {
   Future<void> _showPreviewModal(
     BuildContext context,
     Map<String, dynamic> job,
-    CustomerJobGroup group,
-  ) async {
+    CustomerJobGroup group, {
+    bool fromPreview = true,
+  }) async {
     // Show loading
     Get.dialog(
       const Center(child: CircularProgressIndicator()),
@@ -1322,6 +1328,7 @@ class InvoiceHubScreen extends GetView<InvoiceHubController> {
           group: group,
           tenantInfo: controller.tenantInfo,
           controller: controller,
+          fromPreview: fromPreview,
         ),
         useSafeArea: true,
       );
@@ -2128,6 +2135,9 @@ class InvoicePreviewDialog extends StatelessWidget {
   final Map<String, dynamic> tenantInfo;
   final InvoiceHubController controller;
 
+  /// False when opened by the row's Send button.
+  final bool fromPreview;
+
   const InvoicePreviewDialog({
     super.key,
     required this.job,
@@ -2135,6 +2145,7 @@ class InvoicePreviewDialog extends StatelessWidget {
     required this.group,
     required this.tenantInfo,
     required this.controller,
+    required this.fromPreview,
   });
 
   double _toDouble(dynamic value) {
@@ -3262,10 +3273,8 @@ class InvoicePreviewDialog extends StatelessWidget {
                           customerName: group.customerName,
                           customerEmail: group.email,
                           customerPhone: group.phone,
-                          amount: _toDouble(
-                            job['renderAmount'] ?? job['totalAmount'],
-                          ),
                           jobTitle: job['title'] ?? "",
+                          fromPreview: fromPreview,
                         );
                       },
                       icon: const Icon(

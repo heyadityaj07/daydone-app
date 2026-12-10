@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:day_done/configure/api_config.dart';
 import 'package:day_done/configure/color.dart';
 import 'package:firebase_storage/firebase_storage.dart';
@@ -124,7 +125,13 @@ class EditProfileController extends GetxController with WidgetsBindingObserver {
   var accountingPaymentAccountId = "".obs;
   var accountingPaymentAccountName = "".obs;
   var accountingExpenseAccountCode = "".obs;
-  bool _isResolvingXeroAccountName = false;
+  /// Why the saved Xero payment account cannot be relied on, or empty.
+  var xeroPaymentAccountWarning = ''.obs;
+  String _xeroOrganisationId = '';
+  String _xeroAccountCheckKey = '';
+  DateTime? _xeroAccountCheckedAt;
+  String _xeroCheckedAccountName = '';
+  bool _isCheckingXeroAccount = false;
   var accountingIntegrationError = "".obs;
   var accountingLastSyncedAt = "".obs;
 
@@ -645,6 +652,7 @@ Best regards,
       accountingAutoSync.value = acc['autoSync'] ?? false;
       accountingSyncInvoicesOnly.value = acc['syncInvoicesOnly'] ?? false;
       accountingIntegrationError.value = acc['error']?.toString() ?? "";
+      _xeroOrganisationId = acc['tenantId']?.toString() ?? "";
 
       var settings = acc['settings'] as Map<String, dynamic>? ?? {};
       accountingSyncCustomers.value = settings['syncCustomers'] ?? true;
@@ -659,13 +667,7 @@ Best regards,
       accountingPaymentAccountName.value =
           settings['paymentAccountName']?.toString() ?? "";
 
-      if (accountingProvider.value == 'xero' &&
-          isAccountingConnected.value &&
-          accountingPaymentAccountName.value.isEmpty &&
-          (accountingPaymentAccountCode.value.isNotEmpty ||
-              accountingPaymentAccountId.value.isNotEmpty)) {
-        resolveXeroPaymentAccountNameIfNeeded();
-      }
+      checkXeroPaymentAccount();
 
       var fees = (acc['paymentFees'] as Map<String, dynamic>?) ??
           (settings['paymentFees'] as Map<String, dynamic>?) ??
@@ -687,6 +689,7 @@ Best regards,
     } else {
       accountingProvider.value = "";
       isAccountingConnected.value = false;
+      checkXeroPaymentAccount();
     }
 
     // Parse communication preferences
@@ -1884,12 +1887,19 @@ Best regards,
         functionName,
       );
 
+      final isXero = provider == 'xero';
+      // The Firebase project the call above goes to.
+      final returnUrl = isXero
+          ? xeroReturnUrl(Firebase.app().options.projectId)
+          : null;
+
       final result = await callable.call({
         'tenantId': tenantId,
         'email': userEmail,
         'businessName': businessName.value.isEmpty
             ? 'My Business'
             : businessName.value,
+        if (returnUrl != null) 'frontendUrl': returnUrl,
       });
 
       if (result.data['success'] == true && result.data['authUrl'] != null) {
@@ -1900,7 +1910,13 @@ Best regards,
         if (Get.isDialogOpen ?? false) Get.back();
 
         if (await canLaunchUrl(uri)) {
-          await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
+          // An in-app browser does not hand the return link back to the app.
+          await launchUrl(
+            uri,
+            mode: isXero
+                ? LaunchMode.externalApplication
+                : LaunchMode.inAppBrowserView,
+          );
           AppSnackbar().show(
             title: "Redirecting",
             message: "Opening browser for $provider authorization...",
@@ -1991,44 +2007,70 @@ Best regards,
     );
   }
 
-  Future<void> resolveXeroPaymentAccountNameIfNeeded() async {
-    if (_isResolvingXeroAccountName) return;
-    if (accountingProvider.value != 'xero' || !isAccountingConnected.value) return;
-    if (accountingPaymentAccountName.value.isNotEmpty) return;
-
+  /// Confirms the saved payment account still exists in Xero, and shows its
+  /// name if the tenant has none saved. Never writes to the tenant. Asks Xero
+  /// at most every ten minutes.
+  Future<void> checkXeroPaymentAccount() async {
     final savedCode = accountingPaymentAccountCode.value;
     final savedId = accountingPaymentAccountId.value;
-    if (savedCode.isEmpty && savedId.isEmpty) return;
+    final tenantId = AppPreferences.getTenantId() ?? '';
+    if (accountingProvider.value != 'xero' ||
+        !isAccountingConnected.value ||
+        tenantId.isEmpty ||
+        (savedCode.isEmpty && savedId.isEmpty)) {
+      xeroPaymentAccountWarning.value = '';
+      _xeroAccountCheckKey = '';
+      return;
+    }
 
-    final tenantId = AppPreferences.getTenantId();
-    if (tenantId == null || tenantId.isEmpty) return;
+    final key = '$tenantId|$_xeroOrganisationId|$savedId|$savedCode';
+    final checkedAt = _xeroAccountCheckedAt;
+    if (_isCheckingXeroAccount ||
+        (key == _xeroAccountCheckKey &&
+            checkedAt != null &&
+            DateTime.now().difference(checkedAt) <
+                const Duration(minutes: 10))) {
+      if (key == _xeroAccountCheckKey &&
+          accountingPaymentAccountName.value.isEmpty) {
+        accountingPaymentAccountName.value = _xeroCheckedAccountName;
+      }
+      return;
+    }
 
-    _isResolvingXeroAccountName = true;
+    _isCheckingXeroAccount = true;
+    _xeroAccountCheckKey = key;
+    _xeroAccountCheckedAt = DateTime.now();
+    _xeroCheckedAccountName = '';
+    xeroPaymentAccountWarning.value = '';
     try {
       final res = await XeroService.getPaymentAccounts(tenantId);
-      final matched = res.accounts.firstWhereOrNull(
-        (a) =>
-            (savedId.isNotEmpty && a.accountId == savedId) ||
-            (savedCode.isNotEmpty &&
-                ((a.code.isNotEmpty && a.code == savedCode) ||
-                    a.accountId == savedCode)),
+      // The selection or connection changed while Xero was answering.
+      if (_xeroAccountCheckKey != key) return;
+      final matched = findXeroAccount(
+        res.accounts,
+        savedId: savedId,
+        savedCode: savedCode,
       );
-      if (matched != null && matched.name.isNotEmpty) {
-        accountingPaymentAccountName.value = matched.name;
-        if (matched.accountId.isNotEmpty) {
-          accountingPaymentAccountId.value = matched.accountId;
+      if (matched == null) {
+        xeroPaymentAccountWarning.value =
+            'Payment account "${savedCode.isNotEmpty ? savedCode : savedId}" '
+            'was not found in Xero. Choose another account.';
+      } else {
+        _xeroCheckedAccountName = matched.name;
+        if (accountingPaymentAccountName.value.isEmpty) {
+          accountingPaymentAccountName.value = matched.name;
         }
-        await _db.collection('tenants').doc(tenantId).update({
-          'accountingIntegration.settings.paymentAccountName': matched.name,
-          if (matched.accountId.isNotEmpty)
-            'accountingIntegration.settings.paymentAccountId':
-                matched.accountId,
-        });
       }
-    } catch (_) {
-      // Best-effort name resolution; ignore errors silently.
+    } catch (e) {
+      log('Xero payment account check failed: $e');
+      if (_xeroAccountCheckKey == key) {
+        xeroPaymentAccountWarning.value =
+            'Could not check the Xero payment account. Tap to try again.';
+        // A failed check is not remembered, so the next one asks Xero again.
+        _xeroAccountCheckedAt = null;
+      }
     } finally {
-      _isResolvingXeroAccountName = false;
+      _isCheckingXeroAccount = false;
     }
   }
 
@@ -2053,6 +2095,9 @@ Best regards,
     }
 
     await _db.collection('tenants').doc(tenantId).update(updateData);
+    // The account was just picked from Xero's own list.
+    xeroPaymentAccountWarning.value = '';
+    _xeroAccountCheckKey = '';
     accountingPaymentAccountCode.value = paymentAccountCode;
     if (paymentAccountId != null) {
       accountingPaymentAccountId.value = paymentAccountId;
@@ -2063,7 +2108,8 @@ Best regards,
     accountingExpenseAccountCode.value = expenseAccountCode;
   }
 
-  Future<void> updateAccountingSettings({
+  /// Returns false when the settings could not be saved.
+  Future<bool> updateAccountingSettings({
     required bool autoSync,
     required bool syncInvoicesOnly,
     required bool syncCustomers,
@@ -2077,7 +2123,7 @@ Best regards,
     String? expenseAccountCode,
   }) async {
     String? tenantId = AppPreferences.getTenantId();
-    if (tenantId == null || tenantId.isEmpty) return;
+    if (tenantId == null || tenantId.isEmpty) return false;
 
     isLoading.value = true;
     try {
@@ -2101,8 +2147,10 @@ Best regards,
         XeroService.retryFeeSync(tenantId);
       }
       // The listener will automatically update the UI observables.
+      return true;
     } catch (e) {
       log("Error updating accounting settings: $e");
+      return false;
     } finally {
       isLoading.value = false;
     }

@@ -5,7 +5,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:day_done/configure/custom_snackbar.dart';
 import 'package:day_done/model/home_job_model.dart';
 import 'package:day_done/offlinedata/sharepreferencedata.dart';
-import 'package:day_done/services/communication_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
@@ -656,13 +655,6 @@ class MyJobsController extends GetxController {
             'status': allDone ? 'completed' : 'in progress',
             'updatedAt': FieldValue.serverTimestamp(),
           });
-
-          if (allDone) {
-            final tenantId = AppPreferences.getTenantId();
-            if (tenantId != null) {
-              CommunicationService.sendInvoiceOnCompletion(jobId, tenantId);
-            }
-          }
         }
       } else {
         // Update standalone task document
@@ -691,13 +683,6 @@ class MyJobsController extends GetxController {
           'status': allDone ? 'completed' : 'in progress',
           'updatedAt': FieldValue.serverTimestamp(),
         });
-
-        if (allDone) {
-          final tenantId = AppPreferences.getTenantId();
-          if (tenantId != null) {
-            CommunicationService.sendInvoiceOnCompletion(jobId, tenantId);
-          }
-        }
       }
 
       AppSnackbar().show(
@@ -837,17 +822,6 @@ class MyJobsController extends GetxController {
     try {
       await batch.commit();
 
-      // Trigger invoice send for jobs that were completed
-      final tenantId = AppPreferences.getTenantId();
-      if (tenantId != null) {
-        for (var entry in jobTasksMap.entries) {
-          final jobId = entry.key;
-          // We need to check if the job actually became 'completed'
-          // Since we already calculated allDone in the loop above, we could pass it here,
-          // but for safety we can just let CommunicationService handle the check.
-          CommunicationService.sendInvoiceOnCompletion(jobId, tenantId);
-        }
-      }
       AppSnackbar().show(
         title: "",
         type: SnackType.success,

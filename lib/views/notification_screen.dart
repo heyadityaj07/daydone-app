@@ -480,7 +480,9 @@ class NotificationScreen extends GetView<NotificationController> {
     final jobId = metadata['jobId'];
     final amount = (metadata['amount'] ?? 0).toDouble();
     final paymentMethod = metadata['paymentMethod'] ?? 'bank_transfer';
-    final index = metadata['index'] ?? 0;
+    final paymentRecordId = metadata['paymentRecordId']?.toString();
+    final paymentRecordIndex = (metadata['paymentRecordIndex'] as num?)
+        ?.toInt();
     final customerName = metadata['customerName'] ?? 'Unknown';
 
     final rejectionReasonController = TextEditingController();
@@ -531,7 +533,8 @@ class NotificationScreen extends GetView<NotificationController> {
                         Get.back(); // close verify dialog
                         await controller.handleVerifyPayment(
                           jobId: jobId,
-                          recordIndex: index,
+                          paymentRecordId: paymentRecordId,
+                          paymentRecordIndex: paymentRecordIndex,
                           approve: false,
                           amount: amount,
                           rejectionReason: rejectionReasonController.text,
@@ -554,7 +557,8 @@ class NotificationScreen extends GetView<NotificationController> {
               Get.back();
               await controller.handleVerifyPayment(
                 jobId: jobId,
-                recordIndex: index,
+                paymentRecordId: paymentRecordId,
+                paymentRecordIndex: paymentRecordIndex,
                 approve: true,
                 amount: amount,
               );

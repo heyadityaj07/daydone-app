@@ -27,7 +27,7 @@ class JobsController extends GetxController {
   var allJobs = <HomeJobModel>[].obs;
   var tenantData = <String, dynamic>{}.obs;
   var syncingJobs = <String>{}.obs;
-  var jobInvoices = <String, InvoiceDocumentModel>{}.obs;
+  var jobInvoices = <String, List<InvoiceDocumentModel>>{}.obs;
   StreamSubscription? _tenantSubscription;
   StreamSubscription? _invoicesSubscription;
   int _jobsSnapshotVersion = 0;
@@ -973,6 +973,7 @@ class JobsController extends GetxController {
   }
 
   Future<void> handleSyncToAccounting(HomeJobModel job) async {
+    if (syncingJobs.contains(job.id)) return;
     if (!isAccountingConnected) {
       AppSnackbar().show(
         title: 'Error',
@@ -989,24 +990,15 @@ class JobsController extends GetxController {
       );
       return;
     }
-    if (job.status.toLowerCase() != 'completed') {
+    if (!canManuallySync(job)) {
       AppSnackbar().show(
         title: 'Warning',
-        message: 'Only completed jobs can be synced',
+        message: 'Only completed jobs or jobs with a generated invoice can be synced',
         type: SnackType.warning,
       );
       return;
     }
-    final invoice = jobInvoices[job.id];
-    if (invoice != null && isVerifiedXeroInvoiceSync(invoice)) {
-      AppSnackbar().show(
-        title: 'Info',
-        message: 'This invoice is already synced to Xero',
-        type: SnackType.info,
-      );
-      return;
-    }
-    if (invoice == null && (job.accountingSync?['synced'] == true)) {
+    if (isJobSynced(job)) {
       AppSnackbar().show(
         title: 'Info',
         message: 'This job is already synced',
@@ -1048,52 +1040,15 @@ class JobsController extends GetxController {
             type: SnackType.error,
           );
         }
-      } else if (invoice != null) {
-        final bool isRecovery = isExhaustedRecoveryEligible(invoice);
-        final result = await XeroService.syncInvoice(
-          tenantId: tenantId,
-          jobId: job.id,
-          invoiceId: invoice.id,
-          recovery: isRecovery,
-        );
-        if (result.success) {
-          AppSnackbar().show(
-            title: 'Success',
-            message: result.message ?? 'Invoice synced to Xero!',
-            type: SnackType.success,
-          );
-        } else {
-          AppSnackbar().show(
-            title: 'Error',
-            message: result.message ?? 'Failed to sync invoice',
-            type: SnackType.error,
-          );
-        }
       } else {
-        // Fallback to job-level sync
-        final result = await XeroService.syncJob(
-          tenantId: tenantId,
-          jobId: job.id,
-        );
-        if (result.success) {
-          AppSnackbar().show(
-            title: 'Success',
-            message: result.message ?? 'Job synced to $providerName!',
-            type: SnackType.success,
-          );
-        } else {
-          AppSnackbar().show(
-            title: 'Error',
-            message: result.message ?? 'Failed to sync job',
-            type: SnackType.error,
-          );
-        }
+        _showXeroResult(await _syncJobToXero(tenantId, job.id));
       }
     } on XeroCallFailure catch (e) {
+      final notGenerated = isXeroNotGeneratedError(e.message);
       AppSnackbar().show(
-        title: 'Error',
-        message: e.message,
-        type: SnackType.error,
+        title: notGenerated ? 'Info' : 'Error',
+        message: xeroErrorMessage(e.message),
+        type: notGenerated ? SnackType.info : SnackType.error,
       );
     } catch (error) {
       debugPrint('Sync error: $error');
@@ -1118,19 +1073,70 @@ class JobsController extends GetxController {
     }
   }
 
-  bool isJobSynced(HomeJobModel job) {
-    final invoice = jobInvoices[job.id];
-    if (invoice != null) {
-      return isVerifiedXeroInvoiceSync(invoice);
-    }
-    return job.accountingSync?['synced'] == true;
+  /// A generated invoice (for example a deposit) can be synced to Xero before
+  /// its job is completed.
+  bool canManuallySync(HomeJobModel job) => accountingProvider == 'xero'
+      ? canManuallySyncXeroJob(job.status, _invoicesFor(job.id))
+      : job.status.toLowerCase() == 'completed';
+
+  List<InvoiceDocumentModel> _invoicesFor(String jobId) =>
+      jobInvoices[jobId] ?? const [];
+
+  /// The invoice whose state to show for a job. Invoice documents only carry
+  /// sync state for Xero; QuickBooks tracks it on the job.
+  InvoiceDocumentModel? xeroInvoiceFor(String jobId) =>
+      accountingProvider == 'xero'
+      ? invoiceForSyncDisplay(_invoicesFor(jobId))
+      : null;
+
+  /// Job-level sync lets the backend pick the invoices (deposit first). Only a
+  /// recovery names one, and only when the owner syncs that job: as on the web,
+  /// a bulk run never forces a recovery.
+  Future<XeroSyncResult> _syncJobToXero(
+    String tenantId,
+    String jobId, {
+    bool allowRecovery = true,
+  }) {
+    final recovery = allowRecovery
+        ? recoverableInvoice(_invoicesFor(jobId))
+        : null;
+    return recovery == null
+        ? XeroService.syncJob(tenantId: tenantId, jobId: jobId)
+        : XeroService.syncInvoice(
+            tenantId: tenantId,
+            jobId: jobId,
+            invoiceId: recovery.id,
+            recovery: true,
+          );
   }
 
+  void _showXeroResult(XeroSyncResult result) {
+    AppSnackbar().show(
+      title: result.success
+          ? 'Success'
+          : (result.isNotGenerated ? 'Info' : 'Xero Sync'),
+      message: result.summary,
+      type: result.success
+          ? SnackType.success
+          : (result.isNotGenerated ? SnackType.info : SnackType.warning),
+    );
+  }
+
+  bool isJobSynced(HomeJobModel job) => accountingProvider == 'xero'
+      ? isXeroJobSynced(_invoicesFor(job.id), job.accountingSync)
+      : job.accountingSync?['synced'] == true;
+
+  /// The jobs a bulk sync covers.
   List<HomeJobModel> get unsyncedCompletedJobs {
     return allJobs.where((job) {
-      final isCompleted = job.status.toLowerCase() == 'completed';
-      final excluded = job.syncToAccounting == false;
-      return isCompleted && !isJobSynced(job) && !excluded;
+      if (job.syncToAccounting == false) return false;
+      return accountingProvider == 'xero'
+          ? isXeroJobBulkSyncable(
+              job.status,
+              _invoicesFor(job.id),
+              job.accountingSync,
+            )
+          : canManuallySync(job) && !isJobSynced(job);
     }).toList();
   }
 
@@ -1149,7 +1155,7 @@ class JobsController extends GetxController {
     if (completedUnsyncedJobs.isEmpty) {
       AppSnackbar().show(
         title: 'Info',
-        message: 'No completed jobs to sync',
+        message: 'No invoices to sync',
         type: SnackType.info,
       );
       return;
@@ -1164,7 +1170,7 @@ class JobsController extends GetxController {
       AlertDialog(
         title: const Text('Bulk Sync'),
         content: Text(
-          'Sync ${completedUnsyncedJobs.length} completed job${completedUnsyncedJobs.length > 1 ? 's' : ''} to $providerName?',
+          'Sync ${completedUnsyncedJobs.length} job${completedUnsyncedJobs.length > 1 ? 's' : ''} to $providerName?',
         ),
         actions: [
           TextButton(onPressed: () => Get.back(), child: const Text('Cancel')),
@@ -1218,8 +1224,10 @@ class JobsController extends GetxController {
 
     int synced = 0;
     int failed = 0;
+    final report = XeroBulkSyncReport();
 
     for (final job in completedUnsyncedJobs) {
+      final label = job.jobReference.isNotEmpty ? job.jobReference : job.id;
       try {
         final tenantId = AppPreferences.getTenantId() ?? '';
         if (provider == 'quickbooks') {
@@ -1234,29 +1242,22 @@ class JobsController extends GetxController {
             failed++;
           }
         } else {
-          final invoice = jobInvoices[job.id];
-          final result = invoice != null
-              ? await XeroService.syncInvoice(
-                  tenantId: tenantId,
-                  jobId: job.id,
-                  invoiceId: invoice.id,
-                  recovery: isExhaustedRecoveryEligible(invoice),
-                )
-              : await XeroService.syncJob(
-                  tenantId: tenantId,
-                  jobId: job.id,
-                );
-          if (result.success) {
-            synced++;
-          } else {
-            failed++;
-          }
+          report.addResult(
+            label,
+            await _syncJobToXero(tenantId, job.id, allowRecovery: false),
+          );
         }
+      } on XeroCallFailure catch (e) {
+        report.addError(label, e.message);
       } catch (e) {
         debugPrint('Bulk sync job failure for job ${job.id}: $e');
-        failed++;
+        if (provider == 'quickbooks') {
+          failed++;
+        } else {
+          report.addError(label, e.toString());
+        }
       }
-      syncedCount.value = synced + failed;
+      syncedCount.value++;
     }
 
     // Close the loading progress dialog
@@ -1264,7 +1265,17 @@ class JobsController extends GetxController {
       Get.back();
     }
 
-    if (synced > 0) {
+    if (provider != 'quickbooks') {
+      Get.dialog(
+        AlertDialog(
+          title: Text('Xero sync: ${report.headline}'),
+          content: SingleChildScrollView(child: Text(report.lines.join('\n'))),
+          actions: [
+            TextButton(onPressed: () => Get.back(), child: const Text('Close')),
+          ],
+        ),
+      );
+    } else if (synced > 0) {
       AppSnackbar().show(
         title: 'Success',
         message:
@@ -1374,25 +1385,20 @@ class JobsController extends GetxController {
         .where('tenantId', isEqualTo: tenantId)
         .snapshots()
         .listen((snap) {
-      final map = <String, InvoiceDocumentModel>{};
+      final byJob = <String, List<InvoiceDocumentModel>>{};
       for (var doc in snap.docs) {
         try {
           final inv = InvoiceDocumentModel.fromFirestore(doc);
-          if (inv.jobId != null && inv.jobId!.isNotEmpty) {
-            final existing = map[inv.jobId];
-            final invDate = inv.createdAt ?? inv.issuedAt;
-            final existingDate = existing?.createdAt ?? existing?.issuedAt;
-            if (existing == null ||
-                (invDate != null &&
-                    (existingDate == null || invDate.isAfter(existingDate)))) {
-              map[inv.jobId!] = inv;
-            }
+          if (inv.jobId != null &&
+              inv.jobId!.isNotEmpty &&
+              !inv.isRevenueStub) {
+            byJob.putIfAbsent(inv.jobId!, () => []).add(inv);
           }
         } catch (e) {
           debugPrint('Error parsing invoice ${doc.id}: $e');
         }
       }
-      jobInvoices.value = map;
+      jobInvoices.value = byJob;
     }, onError: (err) {
       debugPrint('Error listening to invoices: $err');
     });

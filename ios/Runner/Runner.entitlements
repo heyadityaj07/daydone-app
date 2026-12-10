@@ -5,6 +5,7 @@
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>applinks:daydone-83ae0.web.app</string>
+		<string>applinks:daydone-testing.web.app</string>
 	</array>
 	<key>aps-environment</key>
 	<string>development</string>

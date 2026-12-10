@@ -5,6 +5,7 @@ import 'package:app_links/app_links.dart';
 import 'package:day_done/configure/custom_snackbar.dart';
 import 'package:day_done/controller/profile/editprofilecontroller.dart';
 import 'package:day_done/routes/routes.dart';
+import 'package:day_done/services/xero_service.dart';
 import 'package:get/get.dart';
 
 class DeepLinkService {
@@ -41,7 +42,35 @@ class DeepLinkService {
       _processStripeRedirect(params);
     }
 
-    // Add logic for other providers (QuickBooks, Xero) if needed
+    if (params.containsKey('accounting')) {
+      _processAccountingRedirect(params);
+    }
+  }
+
+  /// The return from connecting Xero or QuickBooks.
+  void _processAccountingRedirect(Map<String, String> params) {
+    if (Get.currentRoute != Routes.profiledetailsscreen) {
+      Get.toNamed(Routes.profiledetailsscreen);
+    }
+
+    final error = accountingRedirectError(params);
+    if (error != null) {
+      AppSnackbar().show(
+        title: "Connection Error",
+        message: error,
+        type: SnackType.error,
+      );
+    } else if (params['accounting'] == 'success') {
+      AppSnackbar().show(
+        title: "Connected",
+        message: "Your accounting software has been connected.",
+        type: SnackType.success,
+      );
+    }
+
+    if (Get.isRegistered<EditProfileController>()) {
+      Get.find<EditProfileController>().fetchTenantData(forceServer: true);
+    }
   }
 
   void _processStripeRedirect(Map<String, String> params) {

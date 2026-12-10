@@ -1,3 +1,5 @@
+import 'package:day_done/model/payment_update.dart';
+import 'package:day_done/services/job_payment_writer.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:day_done/configure/custom_snackbar.dart';
 import 'package:day_done/controller/owner/customer/customerscontroller.dart';
@@ -972,99 +974,47 @@ class NotificationController extends GetxController {
 
   Future<void> handleVerifyPayment({
     required String jobId,
-    required int recordIndex,
+    String? paymentRecordId,
+    int? paymentRecordIndex,
     required bool approve,
     required double amount,
     String? rejectionReason,
   }) async {
     try {
-      DocumentReference jobRef = _db.collection('jobs').doc(jobId);
-      DocumentSnapshot jobSnap = await jobRef.get();
-
-      if (!jobSnap.exists) {
-        throw Exception('Job not found');
-      }
-
-      Map<String, dynamic> jobData = jobSnap.data() as Map<String, dynamic>;
-      List<dynamic> paymentRecords = List.from(jobData['paymentRecords'] ?? []);
-
-      if (recordIndex >= paymentRecords.length) {
-        throw Exception('Payment record not found');
-      }
-
-      String uid = _auth.currentUser?.uid ?? '';
-
-      if (approve) {
-        final recordMap = Map<String, dynamic>.from(paymentRecords[recordIndex]);
-        if (recordMap['paymentRecordId'] == null ||
-            recordMap['paymentRecordId'].toString().isEmpty) {
-          recordMap['paymentRecordId'] =
-              PaymentIdentityService.createPaymentRecordId('pay');
-        }
-        paymentRecords[recordIndex] = {
-          ...recordMap,
-          'status': 'verified',
-          'verifiedAt': Timestamp.now(),
-          'verifiedBy': uid,
-        };
-
-        double currentAmountPaid = (jobData['amountPaid'] ?? 0).toDouble();
-        double newAmountPaid = currentAmountPaid + amount;
-        double totalAmount = (jobData['totalAmount'] ?? 0).toDouble();
-        double newRemainingAmount = totalAmount - newAmountPaid;
-
-        String newPaymentStatus = 'partial';
-        if (newRemainingAmount <= 0) {
-          newPaymentStatus = 'paid';
-        } else if (newAmountPaid > 0) {
-          newPaymentStatus = 'partial';
-        } else {
-          newPaymentStatus = 'pending';
-        }
-
-        await jobRef.update({
-          'paymentRecords': paymentRecords,
-          'amountPaid': newAmountPaid,
-          'remainingAmount': newRemainingAmount,
-          'paymentStatus': newPaymentStatus,
-          'updatedAt': FieldValue.serverTimestamp(),
-        });
-
+      if (!approve && (rejectionReason?.trim().isEmpty ?? true)) {
         AppSnackbar().show(
-          title: "Success",
-          message: "Payment verified successfully!",
-          type: SnackType.success,
+          title: "Required",
+          message: "Rejection reason is required",
+          type: SnackType.warning,
         );
-      } else {
-        if (rejectionReason == null || rejectionReason.trim().isEmpty) {
-          AppSnackbar().show(
-            title: "Required",
-            message: "Rejection reason is required",
-            type: SnackType.warning,
-          );
-          return;
-        }
-
-        paymentRecords[recordIndex] = {
-          ...paymentRecords[recordIndex],
-          'status': 'rejected',
-          'rejectedAt': Timestamp.now(),
-          'rejectedBy': uid,
-          'rejectionReason': rejectionReason.trim(),
-        };
-
-        await jobRef.update({
-          'paymentRecords': paymentRecords,
-          'paymentStatus': 'pending',
-          'updatedAt': FieldValue.serverTimestamp(),
-        });
-
-        AppSnackbar().show(
-          title: "Success",
-          message: "Payment rejected",
-          type: SnackType.success,
-        );
+        return;
       }
+
+      final uid = _auth.currentUser?.uid ?? '';
+      await updateJobPayments(_db, jobId, (job) {
+        return decidePayment(
+          job,
+          index: findNotifiedPayment(
+            job['paymentRecords'] as List? ?? const [],
+            paymentRecordId: paymentRecordId,
+            paymentRecordIndex: paymentRecordIndex,
+            amount: amount,
+          ),
+          approve: approve,
+          userId: uid,
+          decidedAt: Timestamp.now(),
+          rejectionReason: rejectionReason,
+          newRecordId: PaymentIdentityService.createPaymentRecordId('pay'),
+        );
+      }, tenantId: AppPreferences.getTenantId() ?? '');
+
+      AppSnackbar().show(
+        title: "Success",
+        message: approve
+            ? "Payment verified successfully!"
+            : "Payment rejected",
+        type: SnackType.success,
+      );
     } catch (e) {
       debugPrint('Error verifying payment: $e');
       AppSnackbar().show(

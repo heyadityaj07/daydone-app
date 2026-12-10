@@ -764,6 +764,7 @@ class ProfileBusinessDetailsScreen extends GetView<EditProfileController> {
                               ],
                               GestureDetector(
                                 onTap: () {
+                                  controller.checkXeroPaymentAccount();
                                   Get.bottomSheet(
                                     const XeroPaymentAccountsSheet(),
                                     isScrollControlled: true,
@@ -774,7 +775,10 @@ class ProfileBusinessDetailsScreen extends GetView<EditProfileController> {
                                     final code = controller.accountingPaymentAccountCode.value;
                                     final accId = controller.accountingPaymentAccountId.value;
                                     final name = controller.accountingPaymentAccountName.value;
-                                    final bool isConfigured = code.isNotEmpty || accId.isNotEmpty;
+                                    final warning = controller.xeroPaymentAccountWarning.value;
+                                    final bool isConfigured =
+                                        (code.isNotEmpty || accId.isNotEmpty) &&
+                                        warning.isEmpty;
                                     final String accountLabel = name.isNotEmpty
                                         ? (code.isNotEmpty && code != accId
                                             ? "$code — $name"
@@ -808,7 +812,9 @@ class ProfileBusinessDetailsScreen extends GetView<EditProfileController> {
                                           const SizedBox(width: 6),
                                           Expanded(
                                             child: Text(
-                                              isConfigured
+                                              warning.isNotEmpty
+                                                  ? warning
+                                                  : isConfigured
                                                   ? "Payment Account: $accountLabel"
                                                   : "Payment Account: Not configured",
                                               style: outfitMedium(
@@ -874,6 +880,24 @@ class ProfileBusinessDetailsScreen extends GetView<EditProfileController> {
                                 ],
                               ),
                             ] else ...[
+                              // The backend disconnects on a failed token
+                              // refresh and records why.
+                              if (controller.accountingProvider.value ==
+                                      'xero' &&
+                                  controller
+                                      .accountingIntegrationError
+                                      .value
+                                      .isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: Text(
+                                    controller.accountingIntegrationError.value,
+                                    style: outfitRegular(
+                                      fontSize: 11,
+                                      color: Colors.red,
+                                    ),
+                                  ),
+                                ),
                               GestureDetector(
                                 onTap: () {
                                   if (!controller.isAccountingLoading.value &&

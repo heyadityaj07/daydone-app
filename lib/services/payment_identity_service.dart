@@ -1,7 +1,5 @@
 import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:day_done/model/invoice_model.dart';
-import 'package:day_done/model/xero_sync_state.dart';
 
 class PaymentIdentityService {
   static final Random _random = Random.secure();
@@ -38,10 +36,28 @@ class PaymentIdentityService {
     };
   }
 
-  /// Resolves the canonical invoice document for a job payment.
-  /// Exactly one issued, syncable invoice of matching type must exist.
-  /// If 0 or >1 match, returns null to ensure safe 'unresolved' allocation (F2).
-  static Future<Map<String, dynamic>?> selectPaymentInvoice({
+  /// The one invoice of this job, tenant and type among [docs], or null. As on
+  /// the web, it never falls back to an invoice of another type.
+  static String? matchPaymentInvoice(
+    Map<String, Map<String, dynamic>> docs, {
+    required String jobId,
+    required String tenantId,
+    required String invoiceType,
+  }) {
+    final matches = docs.entries
+        .where(
+          (d) =>
+              d.value['jobId'] == jobId &&
+              d.value['tenantId'] == tenantId &&
+              d.value['invoiceType'] == invoiceType,
+        )
+        .toList();
+    return matches.length == 1 ? matches.first.key : null;
+  }
+
+  /// Resolves the invoice document for a job payment. Null leaves the
+  /// allocation 'unresolved'.
+  static Future<String?> selectPaymentInvoice({
     required String jobId,
     required String tenantId,
     required String invoiceType,
@@ -54,38 +70,12 @@ class PaymentIdentityService {
           .where('tenantId', isEqualTo: tenantId)
           .where('jobId', isEqualTo: jobId)
           .get();
-
-      final matching = <InvoiceDocumentModel>[];
-      for (var doc in snap.docs) {
-        final inv = InvoiceDocumentModel.fromFirestore(doc);
-        if (isInvoiceSyncable(inv) &&
-            inv.invoiceType.toLowerCase() == invoiceType.toLowerCase()) {
-          matching.add(inv);
-        }
-      }
-
-      if (matching.length == 1) {
-        return {
-          'invoiceDocumentId': matching.first.id,
-          'invoice': matching.first,
-        };
-      }
-
-      // If no exact type match, check if there's exactly one general issued invoice for the job
-      if (matching.isEmpty) {
-        final allSyncable = snap.docs
-            .map((d) => InvoiceDocumentModel.fromFirestore(d))
-            .where(isInvoiceSyncable)
-            .toList();
-        if (allSyncable.length == 1) {
-          return {
-            'invoiceDocumentId': allSyncable.first.id,
-            'invoice': allSyncable.first,
-          };
-        }
-      }
-
-      return null;
+      return matchPaymentInvoice(
+        {for (final d in snap.docs) d.id: d.data()},
+        jobId: jobId,
+        tenantId: tenantId,
+        invoiceType: invoiceType,
+      );
     } catch (e) {
       return null;
     }

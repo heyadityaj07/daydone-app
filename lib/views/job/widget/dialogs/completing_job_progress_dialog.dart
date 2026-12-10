@@ -76,8 +76,8 @@ class CompletingJobProgressDialog extends StatelessWidget {
   static const List<String> taskTitles = [
     'Marking job as complete',
     'Saving job information',
-    'Creating invoice',
-    'Sending invoice to customer',
+    'Preparing invoice',
+    'Applying invoice settings',
     'Updating payment status',
   ];
 

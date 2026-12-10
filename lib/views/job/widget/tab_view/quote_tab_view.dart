@@ -2007,9 +2007,11 @@ class QuoteTabView extends StatelessWidget {
                   ).format(verifiedDate ?? date!)
                 : null;
 
+            // The backend finds the payment by its real receipt number, which
+            // it writes once the receipt has been sent.
             final bool canResendReceipt =
                 (status == 'verified' || status == 'succeeded') &&
-                receiptNumber.isNotEmpty;
+                (record['receiptNumber']?.toString().isNotEmpty ?? false);
 
             return Container(
               margin: const EdgeInsets.only(bottom: 12),
