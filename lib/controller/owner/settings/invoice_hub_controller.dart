@@ -806,7 +806,10 @@ class InvoiceHubController extends GetxController {
 
   dynamic _makeJsonSerializable(dynamic value) {
     if (value is Map) {
-      return value.map((k, v) => MapEntry(k, _makeJsonSerializable(v)));
+      // String keys, or the result cannot be passed as Map<String, dynamic>.
+      return value.map<String, dynamic>(
+        (k, v) => MapEntry(k.toString(), _makeJsonSerializable(v)),
+      );
     } else if (value is Iterable) {
       return value.map((e) => _makeJsonSerializable(e)).toList();
     } else if (value is Timestamp) {
