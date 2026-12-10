@@ -269,6 +269,8 @@ Best regards,
   void onInit() {
     super.onInit();
     WidgetsBinding.instance.addObserver(this);
+    final args = Get.arguments;
+    if (args is Map && args['tab'] is int) selectedTab.value = args['tab'];
     userName.value = AppPreferences.getDisplayName() ?? "";
     userEmail.value = AppPreferences.getEmail() ?? "";
     loadThemeMode();

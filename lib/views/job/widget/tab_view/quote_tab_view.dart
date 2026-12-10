@@ -7,6 +7,8 @@ import 'package:day_done/controller/owner/job/job_details_controller.dart';
 import 'package:day_done/controller/owner/settings/settings_controller.dart';
 import 'package:day_done/extenstion/size_box.dart';
 import 'package:day_done/model/home_job_model.dart';
+import 'package:day_done/model/payment_setup.dart';
+import 'package:day_done/widget/payment_setup_note.dart';
 import 'package:day_done/views/job/widget/tab_view/inline_quote_editor.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -1202,36 +1204,45 @@ class QuoteTabView extends StatelessWidget {
               fontWeight: FontWeight.w500,
             ),
           ),
+          if (needsPaymentSetup(c.tenantData)) ...[
+            6.height,
+            PaymentSetupNote(onReturn: c.reloadTenant),
+          ],
           8.height,
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: allowedMethods.map((method) {
-              final label = c.getPaymentMethodLabel(method);
-              return Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: (isDark ? const Color(0xFF22C55E) : Colors.green)
-                      .withValues(alpha: isDark ? 0.15 : 0.05),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                    color: (isDark ? const Color(0xFF22C55E) : Colors.green)
-                        .withValues(alpha: isDark ? 0.35 : 0.2),
-                  ),
-                ),
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: isDark ? const Color(0xFF4ADE80) : Colors.green,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              );
-            }).toList(),
+            children: allowedMethods
+                .where((method) {
+                  return isPaymentMethodAvailable(c.tenantData, method);
+                })
+                .map((method) {
+                  final label = c.getPaymentMethodLabel(method);
+                  return Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: (isDark ? const Color(0xFF22C55E) : Colors.green)
+                          .withValues(alpha: isDark ? 0.15 : 0.05),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: (isDark ? const Color(0xFF22C55E) : Colors.green)
+                            .withValues(alpha: isDark ? 0.35 : 0.2),
+                      ),
+                    ),
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: isDark ? const Color(0xFF4ADE80) : Colors.green,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  );
+                })
+                .toList(),
           ),
         ],
       ),
@@ -1477,6 +1488,10 @@ class QuoteTabView extends StatelessWidget {
                   ].map((method) {
                     final methodId = method['id']!;
                     final isChecked = selectedMethods.contains(methodId);
+                    final isAvailable = isPaymentMethodAvailable(
+                      c.tenantData,
+                      methodId,
+                    );
                     return CheckboxListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
@@ -1484,20 +1499,33 @@ class QuoteTabView extends StatelessWidget {
                         method['label']!,
                         style: TextStyle(
                           fontSize: 14,
-                          color: theme.MprimaryText,
+                          color: isAvailable
+                              ? theme.MprimaryText
+                              : theme.MsecondaryText,
                         ),
                       ),
+                      subtitle: isAvailable
+                          ? null
+                          : Text(
+                              'Not set up',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: theme.MsecondaryText,
+                              ),
+                            ),
                       value: isChecked,
                       activeColor: quotePrimaryColor,
-                      onChanged: (val) {
-                        setDialogState(() {
-                          if (val == true) {
-                            selectedMethods.add(methodId);
-                          } else {
-                            selectedMethods.remove(methodId);
-                          }
-                        });
-                      },
+                      onChanged: !isAvailable
+                          ? null
+                          : (val) {
+                              setDialogState(() {
+                                if (val == true) {
+                                  selectedMethods.add(methodId);
+                                } else {
+                                  selectedMethods.remove(methodId);
+                                }
+                              });
+                            },
                     );
                   }),
                   20.height,

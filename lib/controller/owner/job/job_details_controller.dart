@@ -1042,6 +1042,8 @@ class JobDetailsController extends GetxController {
     }
   }
 
+  Future<void> reloadTenant() => _fetchTenant();
+
   Future<void> _fetchTenant() async {
     final tid =
         (tenantId.isNotEmpty ? tenantId : (jobData.value?.tenantId ?? ''))

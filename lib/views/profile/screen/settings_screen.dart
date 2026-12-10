@@ -1,5 +1,7 @@
 import 'package:day_done/configure/theme_helper.dart';
 import 'package:day_done/controller/owner/settings/settings_controller.dart';
+import 'package:day_done/model/payment_setup.dart';
+import 'package:day_done/widget/payment_setup_note.dart';
 import 'package:day_done/views/profile/widget/terms_settings_widget.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -599,6 +601,8 @@ class SettingsScreen extends GetView<SettingsController> {
                     label: "Online Payment",
                     value: "online_payment",
                   ),
+                  if (needsPaymentSetup(controller.tenantData))
+                    PaymentSetupNote(onReturn: controller.reloadTenant),
                 ],
               ),
             ),
@@ -1800,6 +1804,7 @@ class SettingsScreen extends GetView<SettingsController> {
     required String value,
   }) {
     final theme = ThemeConfig(context);
+    final isAvailable = isPaymentMethodAvailable(controller.tenantData, value);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -1807,16 +1812,18 @@ class SettingsScreen extends GetView<SettingsController> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(
-            label,
+            isAvailable ? label : '$label (Not set up)',
             style: TextStyle(
-              color: theme.labelColor,
+              color: isAvailable ? theme.labelColor : theme.subtitleColor,
               fontSize: 13,
               fontWeight: FontWeight.w500,
             ),
           ),
           Switch.adaptive(
             value: controller.defaultAllowedPaymentMethods.contains(value),
-            onChanged: (_) => controller.toggleDefaultPaymentMethod(value),
+            onChanged: isAvailable
+                ? (_) => controller.toggleDefaultPaymentMethod(value)
+                : null,
             activeColor: theme.secondaryActionText,
           ),
         ],
