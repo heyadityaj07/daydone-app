@@ -862,11 +862,6 @@ class NotificationController extends GetxController {
       notification['metadata'] ?? {},
     );
 
-    if (type == 'payment_verification_required') {
-      // payment_verification_required?
-      // For now, let's navigate to job details or handle specifically
-    }
-
     // Job-related
     const jobTypes = [
       'job_assigned',
@@ -922,7 +917,12 @@ class NotificationController extends GetxController {
     }
 
     if (extractedJobId != null && extractedJobId.isNotEmpty) {
-      Get.toNamed(Routes.jobDetails, arguments: extractedJobId);
+      Get.toNamed(
+        Routes.jobDetails,
+        arguments: type == 'payment_verification_required'
+            ? {'jobId': extractedJobId, 'tab': 'Payment'}
+            : extractedJobId,
+      );
       return;
     }
 

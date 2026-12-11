@@ -160,6 +160,11 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
       }
     }
 
+    final args = Get.arguments;
+    if (args is Map && args['tab'] is String) {
+      controller.selectedTab.value = args['tab'] as String;
+    }
+
     if (id != null) {
       controller.fetchJobDetails(id);
     }
