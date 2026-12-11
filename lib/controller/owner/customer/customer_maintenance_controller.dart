@@ -219,75 +219,16 @@ class CustomerMaintenanceController extends GetxController {
     if (customer == null) return;
     if (showLoading) isLoading.value = true;
 
-    final tenantId = AppPreferences.getTenantId();
     try {
-      final List<MaintenanceProgrammeModel> list = [];
-      final Set<String> seenIds = {};
-
-      // 1. Fetch from maintenanceConfigurations (Web primary collection)
-      try {
-        final snap = await _firestore
-            .collection('maintenanceConfigurations')
-            .where('customerId', isEqualTo: customer!.id)
-            .get();
-
-        for (var doc in snap.docs) {
-          if (!seenIds.contains(doc.id)) {
-            seenIds.add(doc.id);
-            list.add(MaintenanceProgrammeModel.fromFirestore(doc));
-          }
-        }
-      } catch (e) {
-        debugPrint('Error fetching maintenanceConfigurations: $e');
-      }
-
-      // 2. Fallback only if maintenanceConfigurations is completely empty
-      if (list.isEmpty) {
-        try {
-          final snap = await _firestore
-              .collection('customerMaintenanceConfigurations')
-              .where('customerId', isEqualTo: customer!.id)
-              .get();
-
-          for (var doc in snap.docs) {
-            if (!seenIds.contains(doc.id)) {
-              seenIds.add(doc.id);
-              list.add(MaintenanceProgrammeModel.fromFirestore(doc));
-            }
-          }
-        } catch (e) {
-          debugPrint('Error fetching customerMaintenanceConfigurations: $e');
-        }
-      }
-
-      // If empty, also check legacy maintenanceReminders
-      if (list.isEmpty && tenantId != null && tenantId.isNotEmpty) {
-        try {
-          final legacySnap = await _firestore
-              .collection('maintenanceReminders')
-              .where('customerId', isEqualTo: customer!.id)
-              .get();
-
-          for (var doc in legacySnap.docs) {
-            final data = doc.data();
-            list.add(
-              MaintenanceProgrammeModel(
-                id: doc.id,
-                tenantId: tenantId,
-                customerId: customer!.id,
-                customerName: customer!.name,
-                name: data['reminderName'] ?? data['name'] ?? 'Annual Service',
-                intervalMonths: (data['intervalMonths'] ?? 12).toInt(),
-                dueDate: data['dueDate'] is Timestamp
-                    ? (data['dueDate'] as Timestamp).toDate()
-                    : null,
-                notes: data['notes'] ?? '',
-                enabled: data['status'] != 'archived',
-              ),
-            );
-          }
-        } catch (_) {}
-      }
+      // Programmes live only in maintenanceConfigurations (same as web).
+      // maintenanceReminders holds the individual services of a programme.
+      final snap = await _firestore
+          .collection('maintenanceConfigurations')
+          .where('customerId', isEqualTo: customer!.id)
+          .get();
+      final list = snap.docs
+          .map(MaintenanceProgrammeModel.fromFirestore)
+          .toList();
 
       programmes.assignAll(_sortAndDeduplicateProgrammes(list));
       for (final prog in list) {
