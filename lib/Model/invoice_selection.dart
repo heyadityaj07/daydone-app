@@ -40,3 +40,27 @@ Map<String, dynamic>? selectPersistedInvoice(
   }
   return matches.isEmpty ? null : matches.first;
 }
+
+/// The combined invoice covering exactly [jobIds]. Matches the web's
+/// `selectPersistedInvoice` for several jobs.
+Map<String, dynamic>? selectCombinedInvoice(
+  List<Map<String, dynamic>> invoices,
+  Set<String> jobIds,
+  String customerId,
+) {
+  final matches = invoices.where((i) {
+    final covered = i['jobIds'];
+    final customer = '${i['customerId'] ?? ''}';
+    return covered is List &&
+        covered.length == jobIds.length &&
+        covered.toSet().containsAll(jobIds) &&
+        establishedInvoiceType(i) == 'full' &&
+        (customer.isEmpty || customerId.isEmpty || customer == customerId);
+  }).toList();
+  for (final invoice in matches) {
+    if ((invoice['invoiceNumber']?.toString().trim() ?? '').isNotEmpty) {
+      return invoice;
+    }
+  }
+  return matches.isEmpty ? null : matches.first;
+}

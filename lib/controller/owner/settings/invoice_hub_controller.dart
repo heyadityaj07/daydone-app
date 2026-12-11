@@ -9,7 +9,9 @@ import 'package:day_done/configure/api_config.dart';
 import 'package:day_done/configure/custom_snackbar.dart';
 import 'package:day_done/controller/owner/settings/settings_controller.dart';
 import 'package:day_done/model/invoice_model.dart';
+import 'package:day_done/model/hub_invoice.dart';
 import 'package:day_done/model/money.dart';
+import 'package:day_done/model/task_order.dart';
 import 'package:day_done/model/xero_sync_state.dart';
 import 'package:day_done/services/invoice_delivery.dart';
 import 'package:day_done/offlinedata/sharepreferencedata.dart';
@@ -862,95 +864,45 @@ class InvoiceHubController extends GetxController {
 
   // --- ACTIONS ---
 
-  List<Map<String, dynamic>> deduplicateTasks(
-    List<Map<String, dynamic>> tasks,
-  ) {
-    final List<Map<String, dynamic>> result = [];
-    final Set<String> seenIds = {};
-    final Set<String> seenContentKeys = {};
-
-    for (var task in tasks) {
-      if ((task['status'] ?? '').toString().toLowerCase() == 'deleted') {
-        continue;
-      }
-
-      final id = (task['id'] ?? '').toString().trim();
-      if (id.isNotEmpty && seenIds.contains(id)) {
-        continue;
-      }
-
-      final name = (task['name'] ?? task['title'] ?? '')
-          .toString()
-          .trim()
-          .toLowerCase();
-      if (name.isEmpty) {
-        result.add(task);
-        continue;
-      }
-
-      final price = (task['price'] is num)
-          ? (task['price'] as num).toDouble()
-          : (double.tryParse(task['price']?.toString() ?? '') ?? 0.0);
-      final qty = ((task['quantity'] ?? task['qty']) is num)
-          ? ((task['quantity'] ?? task['qty']) as num).toDouble()
-          : (double.tryParse(
-                  (task['quantity'] ?? task['qty'])?.toString() ?? '',
-                ) ??
-                1.0);
-      final desc = (task['description'] ?? '').toString().trim().toLowerCase();
-      final cat = (task['category'] ?? '').toString().trim().toLowerCase();
-      final contentKey = '$name|$desc|$cat|$price|$qty';
-      if (seenContentKeys.contains(contentKey)) {
-        continue;
-      }
-
-      if (id.isNotEmpty) seenIds.add(id);
-      seenContentKeys.add(contentKey);
-      result.add(task);
-    }
-
-    final bool allHaveOrder =
-        result.isNotEmpty && result.every((t) => t['order'] is num);
-    if (allHaveOrder) {
-      result.sort((a, b) {
-        final aOrder = a['order'] as num;
-        final bOrder = b['order'] as num;
-        return aOrder.compareTo(bOrder);
-      });
-    }
-
-    return result;
-  }
-
+  /// The job's line items, chosen as the web chooses them: the `tasks`
+  /// documents in the job's order, else the lines embedded in the job.
   List<Map<String, dynamic>> getJobTasks(
     Map<String, dynamic> job, {
     List<Map<String, dynamic>>? allFetchedTasks,
   }) {
-    List<Map<String, dynamic>> raw = [];
-    if (job['employeeTasks'] != null &&
-        (job['employeeTasks'] is List) &&
-        (job['employeeTasks'] as List).isNotEmpty &&
-        (job['employeeTasks'] as List).any((t) => t is Map)) {
-      raw = (job['employeeTasks'] as List)
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e))
-          .toList();
-    } else if (job['tasks'] != null &&
-        (job['tasks'] is List) &&
-        (job['tasks'] as List).isNotEmpty &&
-        (job['tasks'] as List).any((t) => t is Map)) {
-      raw = (job['tasks'] as List)
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e))
-          .toList();
-    } else if (allFetchedTasks != null && allFetchedTasks.isNotEmpty) {
-      final jId = (job['id'] ?? '').toString();
-      raw = allFetchedTasks
-          .where((t) => (t['jobId'] ?? '').toString() == jId)
-          .map((e) => Map<String, dynamic>.from(e))
-          .toList();
+    List<Map<String, dynamic>> embedded(dynamic list) => list is List
+        ? list.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+        : [];
+
+    final jobId = (job['id'] ?? '').toString();
+    final fetched = (allFetchedTasks ?? [])
+        .where((t) => (t['jobId'] ?? '').toString() == jobId)
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+
+    var lines = fetched.isNotEmpty
+        ? orderTasksByJob(job['tasks'], fetched)
+        : embedded(job['tasks']);
+    if (lines.isEmpty) lines = embedded(job['employeeTasks']);
+    return lines
+        .where((t) => (t['status'] ?? '').toString().toLowerCase() != 'deleted')
+        .toList();
+  }
+
+  /// The invoice already recorded for this selection of jobs, if any.
+  Map<String, dynamic>? persistedInvoiceFor(List<Map<String, dynamic>> jobs) {
+    if (jobs.length == 1) {
+      return selectPersistedInvoice(
+        invoicesList,
+        '${jobs.first['id']}',
+        _invoiceTypeFor(jobs.first),
+      );
     }
-    return deduplicateTasks(raw);
+    return selectCombinedInvoice(
+      invoicesList,
+      jobs.map((j) => '${j['id']}').toSet(),
+      '${jobs.firstOrNull?['customerId'] ?? ''}',
+    );
   }
 
   Future<List<Map<String, dynamic>>> fetchTasksForJobs(
@@ -991,7 +943,7 @@ class InvoiceHubController extends GetxController {
     } catch (e) {
       debugPrint("Error fetching tasks: $e");
     }
-    return deduplicateTasks(allTasks);
+    return allTasks;
   }
 
   Future<String?> _createPaymentLink({
@@ -1533,29 +1485,19 @@ class InvoiceHubController extends GetxController {
         } catch (_) {}
       }
 
-      double totalSubtotal = 0;
-      double totalVat = 0;
-      double totalDiscount = 0;
-      double totalPaid = 0;
-
-      for (var job in jobs) {
-        totalPaid += _toDouble(job['paidAmount']);
-        final totals = totalsForJob(
-          job: job,
-          tasks: getJobTasks(job, allFetchedTasks: allTasks),
-          tenantVat: tenantInfo['vatSettings'],
-        );
-        totalSubtotal += totals.subtotal;
-        totalVat += totals.vat;
-        totalDiscount += totals.discount;
-      }
-
-      final double totalAmount = (totalSubtotal + totalVat - totalDiscount)
-          .clamp(0, double.infinity);
-      final double remainingAmount = (totalAmount - totalPaid).clamp(
-        0,
-        double.infinity,
+      final persisted = persistedInvoiceFor(jobs);
+      final figures = hubInvoiceFigures(
+        jobs: [
+          for (final job in jobs)
+            (job: job, tasks: getJobTasks(job, allFetchedTasks: allTasks)),
+        ],
+        tenantVat: tenantInfo['vatSettings'],
+        persisted: persisted,
       );
+      final double totalSubtotal = figures.subtotal;
+      final double totalVat = figures.vat;
+      final double totalDiscount = figures.discount;
+      final double totalPaid = figures.paid;
 
       pdf.addPage(
         pw.MultiPage(
@@ -1710,10 +1652,15 @@ class InvoiceHubController extends GetxController {
                 );
               }
 
-              List<Map<String, dynamic>> jobTasks = getJobTasks(
-                job,
-                allFetchedTasks: allTasks,
-              );
+              // An invoice already recorded keeps the lines it was sent with.
+              final recordedLines = persisted?['lineItems'];
+              final List<Map<String, dynamic>> jobTasks =
+                  !isBulk && recordedLines is List && recordedLines.isNotEmpty
+                  ? recordedLines
+                        .whereType<Map>()
+                        .map((e) => Map<String, dynamic>.from(e))
+                        .toList()
+                  : getJobTasks(job, allFetchedTasks: allTasks);
 
               final groupMap = <String, String>{};
               final rawLineItemGroups = job['lineItemGroups'];
@@ -2217,7 +2164,7 @@ class InvoiceHubController extends GetxController {
                               ),
                             ),
                             pw.Text(
-                              "£${(totalPaid > 0 ? remainingAmount : totalAmount).toStringAsFixed(2)}",
+                              "£${figures.due.toStringAsFixed(2)}",
                               style: pw.TextStyle(
                                 fontSize: 11,
                                 fontWeight: pw.FontWeight.bold,

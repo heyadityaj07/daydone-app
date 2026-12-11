@@ -1,4 +1,5 @@
 import 'package:day_done/model/money.dart';
+import 'package:day_done/model/task_order.dart';
 import 'package:day_done/model/payment_update.dart';
 import 'package:day_done/services/job_payment_writer.dart';
 import 'dart:io';
@@ -474,6 +475,22 @@ class JobDetailsController extends GetxController {
     }
   }
 
+  /// The job's documents in the `tasks` collection.
+  List<Map<String, dynamic>> _taskDocs = [];
+
+  /// A job that lists its line items by id was last saved on the web, so any
+  /// `employeeTasks` copy on it may be out of date: show the task documents.
+  /// Returns false for other jobs.
+  bool _syncTasksListedById(HomeJobModel job) {
+    if (!listsTaskIds(job.tasks)) return false;
+    if (_taskDocs.isNotEmpty) {
+      jobTasks.value = orderTasksByJob(job.tasks, _taskDocs)
+          .where((t) => (t['name'] ?? '').toString().trim().isNotEmpty)
+          .toList();
+    }
+    return true;
+  }
+
   // ─── Firestore subscriptions ──────────────────────
   final List<Function()> _unsubs = [];
   int _jobSnapshotVersion = 0;
@@ -741,7 +758,7 @@ class JobDetailsController extends GetxController {
             }
 
             // Sync jobTasks from job.effectiveTasks if available (Matches React web app)
-            if (!_hasUnsavedTasks) {
+            if (!_hasUnsavedTasks && !_syncTasksListedById(job)) {
               final rawEffective = job.effectiveTasks;
               if (rawEffective.isNotEmpty &&
                   rawEffective.any((t) => t is Map)) {
@@ -783,17 +800,22 @@ class JobDetailsController extends GetxController {
       _unsubs.add(jobSub.cancel);
 
       // Tasks listener
+      _taskDocs = [];
       final taskSub = _db
           .collection('tasks')
           .where('jobId', isEqualTo: targetDocId)
           .snapshots()
           .listen((snap) {
+            _taskDocs = snap.docs
+                .map((d) => {'id': d.id, ...d.data()})
+                .toList();
             if (_hasUnsavedTasks)
               return; // Skip updating from DB if we have unsaved local tasks
 
             // If the job document already has embedded tasks (employeeTasks or tasks),
             // those are the source of truth (matching React web app).
             final currentJob = jobData.value;
+            if (currentJob != null && _syncTasksListedById(currentJob)) return;
             final hasEmbeddedTasks =
                 currentJob != null &&
                 currentJob.effectiveTasks.isNotEmpty &&
@@ -946,7 +968,7 @@ class JobDetailsController extends GetxController {
       if (doc.exists) {
         final job = HomeJobModel.fromFirestore(doc);
         jobData.value = job;
-        if (!_hasUnsavedTasks) {
+        if (!_hasUnsavedTasks && !_syncTasksListedById(job)) {
           final rawEffective = job.effectiveTasks;
           if (rawEffective.isNotEmpty && rawEffective.any((t) => t is Map)) {
             final embeddedMaps = rawEffective

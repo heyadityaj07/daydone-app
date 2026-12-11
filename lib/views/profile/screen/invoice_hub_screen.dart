@@ -1,3 +1,4 @@
+import 'package:day_done/model/hub_invoice.dart';
 import 'package:day_done/model/money.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:day_done/configure/custom_snackbar.dart';
@@ -1351,11 +1352,11 @@ class InvoiceHubScreen extends GetView<InvoiceHubController> {
         debugPrint("Error fetching fresh job for preview: $e");
       }
 
-      List<Map<String, dynamic>> tasks = controller.getJobTasks(effectiveJob);
-      if (tasks.isEmpty) {
-        final fetched = await controller.fetchTasksForJobs([job['id']]);
-        tasks = controller.getJobTasks(effectiveJob, allFetchedTasks: fetched);
-      }
+      final fetched = await controller.fetchTasksForJobs([job['id']]);
+      final tasks = controller.getJobTasks(
+        effectiveJob,
+        allFetchedTasks: fetched,
+      );
       Get.back(); // close loading
 
       Get.dialog(
@@ -1412,22 +1413,18 @@ class BulkPreviewDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = ThemeConfig(context);
-    double subtotal = 0;
-    double discountAmount = 0;
-    double vatAmount = 0;
+    final figures = hubInvoiceFigures(
+      jobs: [
+        for (final job in jobs) (job: job, tasks: controller.getJobTasks(job)),
+      ],
+      tenantVat: tenantInfo['vatSettings'],
+      persisted: controller.persistedInvoiceFor(jobs),
+    );
+    final double subtotal = figures.subtotal;
+    final double discountAmount = figures.discount;
+    final double vatAmount = figures.vat;
+    final double totalAmount = figures.total;
 
-    for (var job in jobs) {
-      final totals = totalsForJob(
-        job: job,
-        tasks: controller.getJobTasks(job),
-        tenantVat: tenantInfo['vatSettings'],
-      );
-      subtotal += totals.subtotal;
-      discountAmount += totals.discount;
-      vatAmount += totals.vat;
-    }
-
-    final double totalAmount = subtotal - discountAmount + vatAmount;
     final bool hasVat = vatAmount > 0;
 
     return Dialog(
@@ -2222,23 +2219,16 @@ class InvoicePreviewDialog extends StatelessWidget {
           20.0,
     );
 
-    final List<Map<String, dynamic>> effectiveTasks = controller.getJobTasks(
-      job,
-      allFetchedTasks: tasks,
-    );
+    final List<Map<String, dynamic>> displayTasks = tasks;
 
-    final List<Map<String, dynamic>> displayTasks =
-        List<Map<String, dynamic>>.from(effectiveTasks);
-
-    final totals = totalsForJob(
-      job: job,
-      tasks: effectiveTasks,
+    final figures = hubInvoiceFigures(
+      jobs: [(job: job, tasks: tasks)],
       tenantVat: tenantVat,
+      persisted: controller.persistedInvoiceFor([job]),
     );
-    final double subtotal = totals.subtotal;
-    final double vatAmount = totals.vat;
-    final double discountAmount = totals.discount;
-    final double totalWithVat = totals.total;
+    final double subtotal = figures.subtotal;
+    final double vatAmount = figures.vat;
+    final double discountAmount = figures.discount;
 
     final double discountVal = _toDouble(job['discountValue']);
     final String discountType = job['discountType'] == 'fixed'
@@ -2248,11 +2238,8 @@ class InvoicePreviewDialog extends StatelessWidget {
     final String vatRateLabel = isVatExempt
         ? "Exempt"
         : "${defaultVatRate.toStringAsFixed(0)}%";
-    final double amountPaid = _toDouble(job['paidAmount']);
-    final double remainingAmount = (totalWithVat - amountPaid).clamp(
-      0,
-      double.infinity,
-    );
+    final double amountPaid = figures.paid;
+    final double remainingAmount = figures.due;
     final bool invoiceSent = job['invoiceSent'] == true;
 
     return Dialog(
