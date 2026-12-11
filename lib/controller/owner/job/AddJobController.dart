@@ -1869,9 +1869,8 @@ class AddJobController extends GetxController {
       final bool isEditing = editingJobId.value.isNotEmpty;
 
       // ── Past-Dated Job Check ─────────────────────────────────────────
-      final bool isScheduling =
-          jobStatus.value.toLowerCase() == 'scheduled' ||
-          (!sendQuote.value && !isEditing);
+      // Only a new job can trigger a confirmation here; editing sends nothing.
+      final bool isScheduling = !sendQuote.value && !isEditing;
       if (!noDateRequired.value &&
           scheduledDate.value != null &&
           isScheduling) {
@@ -3207,7 +3206,9 @@ class AddJobController extends GetxController {
       'quoteMode': quoteMode.value,
       'hasQuote': hasQuote.value,
       'amountPaid': 0.0,
-      'skipConfirmation': skipConfirmation.value,
+      // Editing must not overwrite the choice made when the job was created.
+      if (editingJobId.value.isEmpty)
+        'skipConfirmation': skipConfirmation.value,
       'todos': todos
           .where((todo) => todo.textController.text.trim().isNotEmpty)
           .toList()

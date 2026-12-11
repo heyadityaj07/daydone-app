@@ -240,36 +240,6 @@ class JobDetailsController extends GetxController {
         }
       }
 
-      // ── Past-dated booking confirmation check ───────────────────────
-      if (_unsavedFields.containsKey('scheduledAt') &&
-          !_unsavedFields.containsKey('skipConfirmation')) {
-        final dynamic rawDate = _unsavedFields['scheduledAt'];
-        final DateTime? newDate = rawDate is DateTime
-            ? rawDate
-            : (rawDate != null ? DateTime.tryParse(rawDate.toString()) : null);
-        final bool noDate = _unsavedFields.containsKey('noDateRequired')
-            ? _unsavedFields['noDateRequired'] == true
-            : currentJob.noDateRequired;
-        if (!noDate &&
-            newDate != null &&
-            isPastScheduledDate(newDate) &&
-            hasEligibleBookingConfirmation()) {
-          final BuildContext? ctx = context ?? Get.context;
-          if (ctx != null) {
-            final theme = ThemeConfig(ctx);
-            final bool? shouldSkip = await showDialog<bool>(
-              context: ctx,
-              barrierDismissible: true,
-              builder: (c) => PastDatedJobDialog(isDarkMode: theme.isDarkMode),
-            );
-            if (shouldSkip == null) {
-              return false; // User dismissed / cancelled
-            }
-            _unsavedFields['skipConfirmation'] = shouldSkip;
-          }
-        }
-      }
-
       // ── Holiday / scheduling conflict check ──────────────────────────
       // Run when the date or assigned employees have been changed
       if (!skipConflictCheck &&
@@ -1895,9 +1865,13 @@ class JobDetailsController extends GetxController {
       final bool alreadySent =
           job.bookingConfirmationSent || job.bookingConfirmationSentAt != null;
 
-      if (!job.noDateRequired &&
-          job.scheduledAt != null &&
-          isPastScheduledDate(job.scheduledAt) &&
+      final bool isPast =
+          !job.noDateRequired && isPastScheduledDate(job.scheduledAt);
+
+      // Ask once: not after it was sent, or after the owner chose to skip.
+      if (isPast &&
+          !alreadySent &&
+          !job.skipConfirmation &&
           hasEligibleBookingConfirmation()) {
         final BuildContext? ctx = Get.context;
         if (ctx != null) {
@@ -1914,10 +1888,9 @@ class JobDetailsController extends GetxController {
         } else {
           resolvedSkipConfirmation = false;
         }
-      } else if (alreadySent) {
-        resolvedSkipConfirmation = true;
       } else {
-        resolvedSkipConfirmation = false;
+        resolvedSkipConfirmation =
+            alreadySent || (isPast && job.skipConfirmation);
       }
     }
 
@@ -6291,9 +6264,12 @@ class JobDetailsController extends GetxController {
       final bool alreadySent =
           job.bookingConfirmationSent || job.bookingConfirmationSentAt != null;
 
-      if (!noDate &&
-          targetScheduledAt != null &&
-          isPastScheduledDate(targetScheduledAt) &&
+      final bool isPast =
+          !noDate && isPastScheduledDate(targetScheduledAt);
+
+      if (isPast &&
+          !alreadySent &&
+          !job.skipConfirmation &&
           hasEligibleBookingConfirmation()) {
         final theme = ThemeConfig(context);
         final bool? shouldSkip = await showDialog<bool>(
@@ -6306,11 +6282,9 @@ class JobDetailsController extends GetxController {
           return;
         }
         skipConfirmation = shouldSkip;
-      } else if (alreadySent) {
-        // Prevent duplicate sends when re-scheduling an already confirmed job
-        skipConfirmation = true;
       } else {
-        skipConfirmation = false;
+        // Prevent duplicate sends, and remember an earlier "skip".
+        skipConfirmation = alreadySent || (isPast && job.skipConfirmation);
       }
 
       // Step 3: Recurring Confirm
