@@ -1037,12 +1037,7 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
                                       ),
                                     ),
                                   ] else ...[
-                                    if (job.status.toLowerCase() !=
-                                            'completed' &&
-                                        job.status.toLowerCase() !=
-                                            'complete' &&
-                                        job.status.toLowerCase() !=
-                                            'cancelled') ...[
+                                    if (job.status.toLowerCase() == 'created') ...[
                                       ElevatedButton.icon(
                                         key:
                                             (Get.isRegistered<
@@ -1219,12 +1214,7 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
                                         ),
                                       ),
                                     ] else ...[
-                                      if (job.status.toLowerCase() !=
-                                              'completed' &&
-                                          job.status.toLowerCase() !=
-                                              'complete' &&
-                                          job.status.toLowerCase() !=
-                                              'cancelled') ...[
+                                      if (job.status.toLowerCase() == 'created') ...[
                                         Expanded(
                                           child: SizedBox(
                                             height: 38,
