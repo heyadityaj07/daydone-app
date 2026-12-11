@@ -4,6 +4,8 @@ import 'package:day_done/model/home_job_model.dart';
 import 'package:day_done/model/holiday_request_model.dart';
 import 'package:day_done/model/site_visit_model.dart';
 import 'package:day_done/offlinedata/sharepreferencedata.dart';
+import 'package:day_done/widget/calendar/calendar_entry.dart';
+import 'package:day_done/widget/calendar/calendar_layout_toggle.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:get/get.dart';
 
@@ -20,6 +22,7 @@ class EmployeeCalendarController extends GetxController {
 
   // ── View State ─────────────────────────────────────────────────────────────
   final RxString selectedView = 'Daily'.obs;
+  final Rx<CalendarLayout> layout = CalendarLayout.classic.obs;
   final Rx<DateTime> selectedDate = DateTime.now().obs;
   final Rx<DateTime> focusedDay = DateTime.now().obs;
   final RxBool isLoading = false.obs;
@@ -485,8 +488,18 @@ class EmployeeCalendarController extends GetxController {
     return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
   }
 
+  /// Whether the visible day, week or month contains today.
   bool isToday() {
     final now = DateTime.now();
+    if (selectedView.value == 'Monthly') {
+      return focusedDay.value.year == now.year &&
+          focusedDay.value.month == now.month;
+    }
+    if (selectedView.value == 'Weekly') {
+      return weekOf(selectedDate.value).any(
+        (d) => d.year == now.year && d.month == now.month && d.day == now.day,
+      );
+    }
     return selectedDate.value.year == now.year &&
         selectedDate.value.month == now.month &&
         selectedDate.value.day == now.day;

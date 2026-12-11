@@ -4,10 +4,15 @@ import 'package:day_done/configure/frontfamily.dart';
 import 'package:day_done/configure/theme_helper.dart';
 import 'package:day_done/controller/owner/calendar/calendarcontroller.dart';
 import 'package:day_done/controller/owner/settings/site_visit_calendar_controller.dart';
+import 'package:day_done/model/calendar_time_grid.dart';
 import 'package:day_done/model/holiday_request_model.dart';
 import 'package:day_done/model/home_job_model.dart';
 import 'package:day_done/model/site_visit_model.dart';
 import 'package:day_done/routes/routes.dart';
+import 'package:day_done/widget/calendar/calendar_entry.dart';
+import 'package:day_done/widget/calendar/calendar_layout_toggle.dart';
+import 'package:day_done/widget/calendar/schedule_month_view.dart';
+import 'package:day_done/widget/calendar/time_grid_view.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -47,6 +52,13 @@ class CalendarDailyScreen extends GetView<CalendarController> {
                   // Action buttons row
                   Row(
                     children: [
+                      Obx(
+                        () => CalendarLayoutToggle(
+                          value: controller.layout.value,
+                          onChanged: (v) => controller.layout.value = v,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
                       // My Holidays button
                       GestureDetector(
                         onTap: () => Get.toNamed(Routes.holiday),
@@ -234,6 +246,8 @@ class CalendarDailyScreen extends GetView<CalendarController> {
               controller.selectedDate.value;
               controller.holidays.length;
               controller.siteVisits.length;
+              final isSchedule =
+                  controller.layout.value == CalendarLayout.schedule;
 
               if (controller.isLoading.value) {
                 return const Expanded(
@@ -247,9 +261,11 @@ class CalendarDailyScreen extends GetView<CalendarController> {
                   switchOutCurve: Curves.easeInCubic,
                   child: KeyedSubtree(
                     key: ValueKey(
-                      '${controller.selectedView.value}_${controller.selectedEmployee.value}',
+                      '${controller.selectedView.value}_${controller.selectedEmployee.value}_$isSchedule',
                     ),
-                    child: controller.selectedView.value == 'Daily'
+                    child: isSchedule
+                        ? _buildScheduleView(context)
+                        : controller.selectedView.value == 'Daily'
                         ? _buildDailyView(context)
                         : controller.selectedView.value == 'Weekly'
                         ? _buildWeeklyView(context, theme)
@@ -261,6 +277,96 @@ class CalendarDailyScreen extends GetView<CalendarController> {
           ],
         ),
       ),
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════
+  // SCHEDULE LAYOUT
+  // ═══════════════════════════════════════════════════════
+  Widget _buildScheduleView(BuildContext context) {
+    // Captured now: AnimatedSwitcher keeps the outgoing view alive briefly.
+    final view = controller.selectedView.value;
+
+    void openDay(DateTime date) {
+      controller.selectedDate.value = date;
+      controller.focusedDay.value = date;
+      controller.setViewType('Daily');
+    }
+
+    return Obx(() {
+      // Rebuild when assignees or tasks change.
+      controller.employees.length;
+      controller.tasks.length;
+
+      if (view == 'Monthly') {
+        final month = controller.focusedDay.value;
+        return ScheduleMonthView(
+          month: month,
+          days: [
+            for (final date in monthGridDates(month))
+              _scheduleDay(date, context),
+          ],
+          onDayTap: openDay,
+          onPreviousMonth: controller.previousDay,
+          onNextMonth: controller.nextDay,
+        );
+      }
+
+      final date = controller.selectedDate.value;
+      final dates = view == 'Weekly' ? weekOf(date) : [date];
+      return TimeGridView(
+        // A new period starts with a fresh scroll position.
+        key: ValueKey('$view-${DateUtils.dateOnly(dates.first)}'),
+        days: [for (final d in dates) _scheduleDay(d, context)],
+        onDayTap: openDay,
+      );
+    });
+  }
+
+  ScheduleDay _scheduleDay(DateTime date, BuildContext context) {
+    final jobs = controller.getJobsForDate(date);
+    return ScheduleDay(
+      date: date,
+      total: jobs.fold<double>(0, (s, j) => s + j.totalAmount),
+      entries: [
+        for (final holiday in controller.getHolidaysForDate(date))
+          CalendarEntry.holiday(
+            holiday,
+            onTap: () => _showHolidayDetailsSheet(holiday, context),
+          ),
+        for (final visit in controller.getSiteVisitsForDate(date))
+          CalendarEntry.siteVisit(
+            visit,
+            timeLabel: controller.formatTime(visit.scheduledAt),
+            onTap: () => _showSiteVisitDetailsDialog(context, visit),
+          ),
+        for (final job in jobs) _scheduleJob(job),
+      ],
+    );
+  }
+
+  CalendarEntry _scheduleJob(HomeJobModel job) {
+    final accent = controller.getPaymentBorderColor(job);
+    final names = controller
+        .getAssignedEmployeesForJob(job)
+        .map((e) => e['fullName'] ?? e['name'] ?? e['email'])
+        .whereType<Object>()
+        .join(', ');
+    return CalendarEntry.job(
+      job,
+      timeLabel: controller.formatTime(
+        job.scheduledAt,
+        noTime: job.noTimeRequired,
+        scheduledTime: job.scheduledTime,
+      ),
+      details: [
+        names,
+        job.propertyAddress.isNotEmpty
+            ? job.propertyAddress
+            : job.customerAddress,
+      ],
+      accent: accent == Colors.transparent ? null : accent,
+      onTap: () => Get.toNamed(Routes.jobDetails, arguments: job.id),
     );
   }
 
@@ -1508,7 +1614,11 @@ class CalendarDailyScreen extends GetView<CalendarController> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                job.title,
+                                formatCalendarJobIdentity(
+                                  title: job.title,
+                                  jobReference: job.jobReference,
+                                  customerName: job.customerName,
+                                ),
                                 style: outfitMedium(
                                   fontSize: 13,
                                   color: theme.MprimaryText,

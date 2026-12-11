@@ -8,6 +8,7 @@ import 'package:day_done/offlinedata/sharepreferencedata.dart';
 import 'package:day_done/routes/routes.dart';
 import 'package:day_done/views/job/bottom_sheet/DeleteJobBottomSheet.dart';
 import 'package:day_done/views/job/widget/dialogs/deleting_progress_dialog.dart';
+import 'package:day_done/widget/calendar/calendar_layout_toggle.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -31,6 +32,7 @@ class CalendarController extends GetxController {
   final Rx<DateTime> selectedDate = DateTime.now().obs;
   final Rx<DateTime> focusedDay = DateTime.now().obs;
   final RxString selectedEmployee = 'all'.obs;
+  final Rx<CalendarLayout> layout = CalendarLayout.classic.obs;
   final RxBool isLoading = false.obs;
 
   // ═══════════════════════════════════════════════════

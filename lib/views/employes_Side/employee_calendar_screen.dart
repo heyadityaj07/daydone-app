@@ -6,6 +6,10 @@ import 'package:day_done/model/home_job_model.dart';
 import 'package:day_done/model/holiday_request_model.dart';
 import 'package:day_done/model/site_visit_model.dart';
 import 'package:day_done/routes/routes.dart';
+import 'package:day_done/widget/calendar/calendar_entry.dart';
+import 'package:day_done/widget/calendar/calendar_layout_toggle.dart';
+import 'package:day_done/widget/calendar/schedule_month_view.dart';
+import 'package:day_done/widget/calendar/time_grid_view.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -30,25 +34,36 @@ class EmployeeCalendarScreen extends GetView<EmployeeCalendarController> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Calendar',
-                        style: outfitBold(
-                          fontSize: 24,
-                          color: theme.MprimaryText,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Calendar',
+                          style: outfitBold(
+                            fontSize: 24,
+                            color: theme.MprimaryText,
+                          ),
                         ),
-                      ),
-                      Text(
-                        'Your Personalised schedule.',
-                        style: outfitRegular(
-                          fontSize: 14,
-                          color: theme.MsecondaryText,
+                        Text(
+                          'Your Personalised schedule.',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: outfitRegular(
+                            fontSize: 14,
+                            color: theme.MsecondaryText,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
+                  Obx(
+                    () => CalendarLayoutToggle(
+                      value: controller.layout.value,
+                      onChanged: (v) => controller.layout.value = v,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
                   GestureDetector(
                     onTap: () => Get.toNamed(Routes.holiday),
                     child: Container(
@@ -138,9 +153,7 @@ class EmployeeCalendarScreen extends GetView<EmployeeCalendarController> {
                           ),
                         ),
                         Obx(
-                          () =>
-                              controller.selectedView.value == 'Daily' &&
-                                  !controller.isToday()
+                          () => !controller.isToday()
                               ? GestureDetector(
                                   onTap: () => controller.goToToday(),
                                   child: Text(
@@ -171,6 +184,9 @@ class EmployeeCalendarScreen extends GetView<EmployeeCalendarController> {
               child: Obx(() {
                 if (controller.isLoading.value) {
                   return const Center(child: CircularProgressIndicator());
+                }
+                if (controller.layout.value == CalendarLayout.schedule) {
+                  return _buildScheduleView(context);
                 }
                 if (controller.selectedView.value == 'Daily') {
                   return _buildDailyView(context);
@@ -215,6 +231,75 @@ class EmployeeCalendarScreen extends GetView<EmployeeCalendarController> {
         ),
       );
     });
+  }
+
+  // ── SCHEDULE LAYOUT ────────────────────────────────────────────────────────
+  Widget _buildScheduleView(BuildContext context) {
+    final view = controller.selectedView.value;
+    // Rebuild when tasks change (they drive assignment and progress).
+    controller.tasks.length;
+
+    void openDay(DateTime date) {
+      controller.selectedDate.value = date;
+      controller.focusedDay.value = date;
+      controller.setViewType('Daily');
+    }
+
+    if (view == 'Monthly') {
+      final month = controller.focusedDay.value;
+      return ScheduleMonthView(
+        month: month,
+        days: [for (final date in monthGridDates(month)) _scheduleDay(date)],
+        onDayTap: openDay,
+        onPreviousMonth: controller.previousDay,
+        onNextMonth: controller.nextDay,
+      );
+    }
+
+    final date = controller.selectedDate.value;
+    final dates = view == 'Weekly' ? weekOf(date) : [date];
+    return TimeGridView(
+      key: ValueKey('$view-${DateUtils.dateOnly(dates.first)}'),
+      days: [for (final d in dates) _scheduleDay(d)],
+      onDayTap: openDay,
+    );
+  }
+
+  ScheduleDay _scheduleDay(DateTime date) {
+    return ScheduleDay(
+      date: date,
+      entries: [
+        for (final holiday in controller.getHolidaysForDate(date))
+          CalendarEntry.holiday(holiday),
+        for (final visit in controller.getSiteVisitsForDate(date))
+          CalendarEntry.siteVisit(
+            visit,
+            timeLabel: controller.formatTime(visit.scheduledAt),
+          ),
+        for (final job in controller.getJobsForDate(date)) _scheduleJob(job),
+      ],
+    );
+  }
+
+  CalendarEntry _scheduleJob(HomeJobModel job) {
+    final progress = controller.getJobProgress(job);
+    final total = progress['total'] as int;
+    final time = controller.formatTime(
+      job.scheduledAt,
+      noTime: job.noTimeRequired,
+    );
+    return CalendarEntry.job(
+      job,
+      // Midnight is how a date without a time is stored.
+      timeLabel: time == '00:00' ? '' : time,
+      details: [
+        if (total > 0) '${progress['completed']}/$total tasks done',
+        job.propertyAddress.isNotEmpty
+            ? job.propertyAddress
+            : job.customerAddress,
+      ],
+      onTap: () => Get.toNamed(Routes.employeeJobDetail, arguments: job.id),
+    );
   }
 
   // ── DAILY VIEW ─────────────────────────────────────────────────────────────
