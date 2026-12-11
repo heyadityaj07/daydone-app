@@ -1982,11 +1982,9 @@ class JobDetailsController extends GetxController {
         'updatedAt': FieldValue.serverTimestamp(),
       };
       if (isScheduling) {
+        // The backend sends the confirmation and records when it did. Marking
+        // it as sent here would make the backend skip it.
         updates['skipConfirmation'] = resolvedSkipConfirmation ?? false;
-        if (resolvedSkipConfirmation != true) {
-          updates['bookingConfirmationSent'] = true;
-          updates['bookingConfirmationSentAt'] = FieldValue.serverTimestamp();
-        }
       } else if (resolvedSkipConfirmation != null) {
         updates['skipConfirmation'] = resolvedSkipConfirmation;
       }
@@ -2060,16 +2058,6 @@ class JobDetailsController extends GetxController {
         status: newStatus,
         skipConfirmation:
             resolvedSkipConfirmation ?? jobData.value?.skipConfirmation,
-        bookingConfirmationSent:
-            (isScheduling && resolvedSkipConfirmation != true)
-            ? true
-            : jobData.value?.bookingConfirmationSent,
-        bookingConfirmationSentAt:
-            (isScheduling &&
-                resolvedSkipConfirmation != true &&
-                jobData.value?.bookingConfirmationSentAt == null)
-            ? DateTime.now()
-            : jobData.value?.bookingConfirmationSentAt,
       );
       jobData.refresh();
 
