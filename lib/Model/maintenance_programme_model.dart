@@ -267,7 +267,7 @@ class MaintenanceProgrammeModel {
   String get channelsDisplay {
     final hasEmail = emailEnabled;
     final hasSms = smsEnabled;
-    if (hasEmail && hasSms) return 'Email, SMS';
+    if (hasEmail && hasSms) return 'Email + SMS';
     if (hasSms) return 'SMS';
     return 'Email';
   }
@@ -275,12 +275,24 @@ class MaintenanceProgrammeModel {
   String get leadTimeDisplay {
     final unit = leadTimeUnit;
     final val = leadTimeValue;
-    return '$val $unit before service';
+    if (val == 0) return 'On the service date';
+    final label = val == 1 ? unit.replaceFirst(RegExp(r's$'), '') : unit;
+    return '$val $label before service';
   }
 
   String get intervalDisplay {
     final unit = repeatUnit;
     final interval = repeatInterval;
+    final recurrence = rawData['recurrence'];
+    final isCustom =
+        recurrence is Map &&
+        (recurrence['frequency'] == 'custom' ||
+            recurrence['customInterval'] != null);
+    // Presets read "Every month" / "Every year"; custom keeps the number.
+    if (!isCustom && interval == 1) {
+      if (unit == 'months') return 'Every month';
+      if (unit == 'years') return 'Every year';
+    }
 
     if (unit == 'days' || unit == 'day') {
       if (interval == 1) return 'Every 1 day';
@@ -292,7 +304,7 @@ class MaintenanceProgrammeModel {
       if (interval == 1) return 'Every 1 year';
       return 'Every $interval years';
     } else {
-      if (interval == 1) return 'Every month';
+      if (interval == 1) return 'Every 1 month';
       return 'Every $interval months';
     }
   }
