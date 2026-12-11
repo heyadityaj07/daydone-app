@@ -8,6 +8,7 @@ import 'package:day_done/controller/owner/job/AddJobController.dart';
 import 'package:day_done/model/customer_model.dart';
 import 'package:day_done/model/home_job_model.dart';
 import 'package:day_done/model/invoice_model.dart';
+import 'package:day_done/model/job_sort.dart';
 import 'package:day_done/model/xero_sync_state.dart';
 import 'package:day_done/offlinedata/sharepreferencedata.dart';
 import 'package:day_done/services/job_reference_recycle_service.dart';
@@ -66,6 +67,7 @@ class JobsController extends GetxController {
   var filterStartDate = Rxn<DateTime>();
   var filterEndDate = Rxn<DateTime>();
   var selectedCustomer = 'All'.obs;
+  var jobSort = 'az'.obs; // az, date
   var selectedAssignedEmployees = <String>[].obs;
   var isLoading = false.obs;
   var showManageTemplates = false.obs;
@@ -458,6 +460,11 @@ class JobsController extends GetxController {
         DateTime dateB = b.createdAt ?? b.scheduledAt ?? DateTime(2000);
         return dateB.compareTo(dateA); // descending — newest first
       });
+    }
+
+    // Matches web: Recently Added stays newest-first. Its name is the order.
+    if (jobSort.value == 'az' && filter != "Recently Added") {
+      deduplicatedResults.sort(compareJobsAlphabetically);
     }
 
     return deduplicatedResults;
@@ -914,6 +921,16 @@ class JobsController extends GetxController {
   // Job Reference counter is NOT decremented on deletion.
   // Web implementation is forward-only: deleting JOB-003 does not rewind the
   // next reference back to JOB-003. This matches current Web behaviour.
+
+  /// Resets the filter sheet. Search, status tab and sort are left as they are.
+  void clearFilters() {
+    selectedCustomer.value = 'All';
+    selectedMonth.value = 'All';
+    filterStartDate.value = null;
+    filterEndDate.value = null;
+    selectedAssignedEmployees.clear();
+    hideRecurring.value = false;
+  }
 
   /// Clears the search field and reactive value together.
   void clearSearch() {

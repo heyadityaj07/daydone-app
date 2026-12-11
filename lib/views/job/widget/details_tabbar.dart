@@ -248,7 +248,7 @@ class DetailsTabBar extends StatelessWidget {
               icon: Icons.info_outline,
               title: 'Job Locked',
               message:
-                  'This job is completed with full payment received and cannot be edited. Changes have been disabled to maintain financial records integrity.',
+                  'This job is completed with full payment received and cannot be edited. Changes have been disabled to maintain financial records integrity. Options in the Payment tab may still be available.',
               color: theme.errorText,
               bg: theme.errorBg,
             );

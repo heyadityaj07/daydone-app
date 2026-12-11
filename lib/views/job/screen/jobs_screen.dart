@@ -44,33 +44,6 @@ class JobsScreen extends GetView<JobsController> {
     );
   }
 
-  String _formatMonthDisplay(String monthYear) {
-    if (monthYear == "All") return "All Months";
-    try {
-      final parts = monthYear.split('-');
-      final year = parts[0];
-      final month = int.parse(parts[parts.length - 1]);
-      final monthName = [
-        "",
-        "Jan",
-        "Feb",
-        "Mar",
-        "Apr",
-        "May",
-        "Jun",
-        "Jul",
-        "Aug",
-        "Sep",
-        "Oct",
-        "Nov",
-        "Dec",
-      ][month];
-      return "$monthName $year";
-    } catch (e) {
-      return monthYear;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = ThemeConfig(context);
@@ -505,155 +478,12 @@ class JobsScreen extends GetView<JobsController> {
                     ),
                   ),
 
-                  const SizedBox(height: 15),
+                  const SizedBox(height: 12),
 
-                  /// DROPDOWNS: CUSTOMER, MONTH & ASSIGNEE
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          // Customer Dropdown
-                          SizedBox(
-                            width: 180,
-                            child: Obx(
-                              () => Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: theme.McardBackground,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: theme.MstrokeColor),
-                                ),
-                                child: DropdownButtonHideUnderline(
-                                  child: DropdownButton<String>(
-                                    isExpanded: true,
-                                    value: controller.selectedCustomer.value,
-                                    items: [
-                                      DropdownMenuItem<String>(
-                                        value: "All",
-                                        child: Text(
-                                          "All Customers",
-                                          style: outfitMedium(
-                                            fontSize: 13,
-                                            color: theme.MprimaryText,
-                                          ),
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                      ...controller.customerModels.map(
-                                        (c) => DropdownMenuItem<String>(
-                                          value: c.id,
-                                          child: Text(
-                                            c.name,
-                                            style: outfitMedium(
-                                              fontSize: 13,
-                                              color: theme.MprimaryText,
-                                            ),
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                    onChanged: (val) {
-                                      if (val != null) {
-                                        controller.selectedCustomer.value = val;
-                                      }
-                                    },
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          // Month Dropdown
-                          SizedBox(
-                            width: 160,
-                            child: Obx(
-                              () => Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: theme.McardBackground,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: theme.MstrokeColor),
-                                ),
-                                child: DropdownButtonHideUnderline(
-                                  child: DropdownButton<String>(
-                                    isExpanded: true,
-                                    value: controller.selectedMonth.value,
-                                    items:
-                                        ["All", ...controller.availableMonths]
-                                            .map(
-                                              (m) => DropdownMenuItem(
-                                                value: m,
-                                                child: Text(
-                                                  m == "All"
-                                                      ? "All Months"
-                                                      : _formatMonthDisplay(m),
-                                                  style: outfitMedium(
-                                                    fontSize: 13,
-                                                    color: theme.MprimaryText,
-                                                  ),
-                                                ),
-                                              ),
-                                            )
-                                            .toList(),
-                                    onChanged: (val) {
-                                      if (val != null) {
-                                        controller.selectedMonth.value = val;
-                                      }
-                                    },
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          // Date Range Dropdown
-                          const _DateRangeFilterDropdown(),
-                          const SizedBox(width: 10),
-                          const _AssignedToFilterDropdown(),
-                        ],
-                      ),
-                    ),
-                  ),
+                  /// FILTERS & SORT
+                  const JobFilterBar(),
 
-                  const SizedBox(height: 10),
-
-                  /// HIDE RECURRING TOGGLE
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Obx(
-                      () => Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          Text(
-                            "Hide Recurring Jobs",
-                            style: outfitMedium(
-                              fontSize: 13,
-                              color: theme.MsecondaryText,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Transform.scale(
-                            scale: 0.8,
-                            child: Switch(
-                              value: controller.hideRecurring.value,
-                              onChanged: (val) =>
-                                  controller.hideRecurring.value = val,
-                              activeThumbColor: primary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(height: 15),
+                  const SizedBox(height: 4),
 
                   /// JOB LIST
                   Expanded(
@@ -747,6 +577,456 @@ class FilterChipWidget extends StatelessWidget {
   }
 }
 
+String _formatMonthDisplay(String monthYear) {
+  if (monthYear == "All") return "All Months";
+  try {
+    final parts = monthYear.split('-');
+    final year = parts[0];
+    final month = int.parse(parts[parts.length - 1]);
+    final monthName = [
+      "",
+      "Jan",
+      "Feb",
+      "Mar",
+      "Apr",
+      "May",
+      "Jun",
+      "Jul",
+      "Aug",
+      "Sep",
+      "Oct",
+      "Nov",
+      "Dec",
+    ][month];
+    return "$monthName $year";
+  } catch (e) {
+    return monthYear;
+  }
+}
+
+String _dateRangeLabel(DateTime? start, DateTime? end) {
+  final format = DateFormat('dd/MM');
+  if (start != null && end != null) {
+    return "${format.format(start)} - ${format.format(end)}";
+  }
+  if (start != null) return "From ${format.format(start)}";
+  if (end != null) return "Up to ${format.format(end)}";
+  return "All Dates";
+}
+
+String _assignedLabel(String id) {
+  if (id == 'unassigned') return 'Unassigned';
+  final empCtrl = Get.find<EmployeesController>();
+  final emp = empCtrl.employees.firstWhereOrNull((e) => e.id == id);
+  return emp?.fullName ?? emp?.name ?? 'Assigned To';
+}
+
+String _assignedSelectionLabel(List<String> ids) {
+  if (ids.isEmpty) return "Assigned To";
+  return ids.length == 1 ? _assignedLabel(ids.first) : "${ids.length} selected";
+}
+
+/// Filters button and sort menu, followed by removable chips for whatever is
+/// currently applied.
+class JobFilterBar extends StatelessWidget {
+  const JobFilterBar({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = ThemeConfig(context);
+    final controller = Get.find<JobsController>();
+
+    // Registered here so it lives with the screen, not with the filter sheet.
+    if (!Get.isRegistered<EmployeesController>()) {
+      Get.put(EmployeesController());
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Obx(() {
+        final chips = _activeChips(controller);
+        // Drafts and Recently Added keep their own order.
+        final canSort =
+            controller.selectedFilter.value != "Drafts" &&
+            controller.selectedFilter.value != "Recently Added";
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => showModalBottomSheet(
+                    context: context,
+                    isScrollControlled: true,
+                    backgroundColor: Colors.transparent,
+                    builder: (_) => const _JobFilterSheet(),
+                  ),
+                  child: _FilterPill(
+                    icon: Icons.tune_rounded,
+                    label: "Filters",
+                    count: chips.length,
+                  ),
+                ),
+                if (canSort) ...[
+                  const SizedBox(width: 8),
+                  PopupMenuButton<String>(
+                    tooltip: 'Sort jobs',
+                    initialValue: controller.jobSort.value,
+                    position: PopupMenuPosition.under,
+                    color: theme.McardBackground,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    onSelected: (val) => controller.jobSort.value = val,
+                    itemBuilder: (_) => const {'az': 'A–Z', 'date': 'Date'}
+                        .entries
+                        .map(
+                          (e) => PopupMenuItem<String>(
+                            value: e.key,
+                            child: Text(
+                              e.value,
+                              style: outfitMedium(
+                                fontSize: 14,
+                                color: theme.MprimaryText,
+                              ),
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    child: _FilterPill(
+                      icon: Icons.swap_vert_rounded,
+                      label: controller.jobSort.value == 'az' ? 'A–Z' : 'Date',
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            if (chips.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    ...chips.map(
+                      (chip) => InputChip(
+                        label: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 160),
+                          child: Text(
+                            chip.label,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        labelStyle: outfitMedium(
+                          fontSize: 12,
+                          color: theme.MprimaryText,
+                        ),
+                        backgroundColor: primary.withValues(alpha: 0.08),
+                        side: BorderSide(color: primary.withValues(alpha: 0.4)),
+                        shape: const StadiumBorder(),
+                        deleteIcon: const Icon(Icons.close_rounded, size: 16),
+                        deleteIconColor: theme.MsecondaryText,
+                        onDeleted: chip.onRemove,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: controller.clearFilters,
+                      child: Text(
+                        "Clear all",
+                        style: outfitMedium(fontSize: 12, color: primary),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        );
+      }),
+    );
+  }
+
+  List<({String label, VoidCallback onRemove})> _activeChips(
+    JobsController controller,
+  ) {
+    final customerId = controller.selectedCustomer.value;
+    final month = controller.selectedMonth.value;
+    final start = controller.filterStartDate.value;
+    final end = controller.filterEndDate.value;
+    final assigned = controller.selectedAssignedEmployees.toList();
+
+    return [
+      if (customerId != "All")
+        (
+          label:
+              controller.customerModels
+                  .firstWhereOrNull((c) => c.id == customerId)
+                  ?.name ??
+              "Customer",
+          onRemove: () => controller.selectedCustomer.value = "All",
+        ),
+      if (month != "All")
+        (
+          label: _formatMonthDisplay(month),
+          onRemove: () => controller.selectedMonth.value = "All",
+        ),
+      if (start != null || end != null)
+        (
+          label: _dateRangeLabel(start, end),
+          onRemove: () {
+            controller.filterStartDate.value = null;
+            controller.filterEndDate.value = null;
+          },
+        ),
+      if (assigned.isNotEmpty)
+        (
+          label: _assignedSelectionLabel(assigned),
+          onRemove: () => controller.selectedAssignedEmployees.clear(),
+        ),
+      if (controller.hideRecurring.value)
+        (
+          label: "Recurring hidden",
+          onRemove: () => controller.hideRecurring.value = false,
+        ),
+    ];
+  }
+}
+
+class _FilterPill extends StatelessWidget {
+  const _FilterPill({required this.icon, required this.label, this.count = 0});
+
+  final IconData icon;
+  final String label;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = ThemeConfig(context);
+    final active = count > 0;
+
+    return Container(
+      height: 40,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: theme.McardBackground,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: active ? primary : theme.MstrokeColor),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 18, color: active ? primary : theme.MsecondaryText),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: outfitMedium(fontSize: 13, color: theme.MprimaryText),
+          ),
+          if (active) ...[
+            const SizedBox(width: 6),
+            CircleAvatar(
+              radius: 9,
+              backgroundColor: primary,
+              child: Text(
+                "$count",
+                style: outfitMedium(fontSize: 11, color: Colors.white),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _JobFilterSheet extends StatelessWidget {
+  const _JobFilterSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = ThemeConfig(context);
+    final controller = Get.find<JobsController>();
+
+    Widget heading(String text) => Padding(
+      padding: const EdgeInsets.only(top: 14, bottom: 6),
+      child: Text(
+        text,
+        style: outfitMedium(fontSize: 13, color: theme.MsecondaryText),
+      ),
+    );
+
+    Widget field(Widget dropdown) => Container(
+      height: 50,
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: BoxDecoration(
+        color: theme.McardBackground,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: theme.MstrokeColor),
+      ),
+      child: DropdownButtonHideUnderline(child: dropdown),
+    );
+
+    return Container(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * 0.85,
+      ),
+      decoration: BoxDecoration(
+        color: theme.MprimaryBackground,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      "Filters",
+                      style: outfitMedium(
+                        fontSize: 17,
+                        color: theme.MprimaryText,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: controller.clearFilters,
+                    child: Text(
+                      "Clear all",
+                      style: outfitMedium(fontSize: 13, color: primary),
+                    ),
+                  ),
+                ],
+              ),
+              heading("Customer"),
+              Obx(
+                () => field(
+                  DropdownButton<String>(
+                    isExpanded: true,
+                    dropdownColor: theme.McardBackground,
+                    value: controller.selectedCustomer.value,
+                    items: [
+                      DropdownMenuItem<String>(
+                        value: "All",
+                        child: Text(
+                          "All Customers",
+                          style: outfitMedium(
+                            fontSize: 13,
+                            color: theme.MprimaryText,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      ...controller.customerModels.map(
+                        (c) => DropdownMenuItem<String>(
+                          value: c.id,
+                          child: Text(
+                            c.name,
+                            style: outfitMedium(
+                              fontSize: 13,
+                              color: theme.MprimaryText,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
+                    onChanged: (val) {
+                      if (val != null) {
+                        controller.selectedCustomer.value = val;
+                      }
+                    },
+                  ),
+                ),
+              ),
+              heading("Month"),
+              Obx(
+                () => field(
+                  DropdownButton<String>(
+                    isExpanded: true,
+                    dropdownColor: theme.McardBackground,
+                    value: controller.selectedMonth.value,
+                    items: ["All", ...controller.availableMonths]
+                        .map(
+                          (m) => DropdownMenuItem(
+                            value: m,
+                            child: Text(
+                              _formatMonthDisplay(m),
+                              style: outfitMedium(
+                                fontSize: 13,
+                                color: theme.MprimaryText,
+                              ),
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (val) {
+                      if (val != null) {
+                        controller.selectedMonth.value = val;
+                      }
+                    },
+                  ),
+                ),
+              ),
+              heading("Date range"),
+              const _DateRangeFilterDropdown(),
+              heading("Assigned to"),
+              const _AssignedToFilterDropdown(),
+              const SizedBox(height: 8),
+              Obx(
+                () => Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        "Hide recurring jobs",
+                        style: outfitMedium(
+                          fontSize: 14,
+                          color: theme.MprimaryText,
+                        ),
+                      ),
+                    ),
+                    Switch(
+                      value: controller.hideRecurring.value,
+                      onChanged: (val) => controller.hideRecurring.value = val,
+                      activeThumbColor: primary,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.pop(context),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: primary,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: Text(
+                    "Show results",
+                    style: outfitMedium(fontSize: 14, color: Colors.white),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _DateRangeFilterDropdown extends StatelessWidget {
   const _DateRangeFilterDropdown();
 
@@ -759,15 +1039,7 @@ class _DateRangeFilterDropdown extends StatelessWidget {
       final start = jobsCtrl.filterStartDate.value;
       final end = jobsCtrl.filterEndDate.value;
 
-      String label = "All Dates";
-      if (start != null && end != null) {
-        label =
-            "${DateFormat('dd/MM').format(start)} - ${DateFormat('dd/MM').format(end)}";
-      } else if (start != null) {
-        label = "From ${DateFormat('dd/MM').format(start)}";
-      } else if (end != null) {
-        label = "Up to ${DateFormat('dd/MM').format(end)}";
-      }
+      final label = _dateRangeLabel(start, end);
 
       return InkWell(
         borderRadius: BorderRadius.circular(12),
@@ -779,7 +1051,7 @@ class _DateRangeFilterDropdown extends StatelessWidget {
         ),
         child: Container(
           height: 46,
-          width: 160,
+          width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 14),
           decoration: BoxDecoration(
             color: theme.McardBackground,
@@ -1059,15 +1331,10 @@ class _AssignedToFilterDropdown extends StatelessWidget {
     }
 
     return Obx(() {
-      final count = jobsCtrl.selectedAssignedEmployees.length;
-      final label = count == 0
-          ? "Assigned To"
-          : count == 1
-          ? _selectedAssignedLabel(jobsCtrl.selectedAssignedEmployees.first)
-          : "$count selected";
+      final label = _assignedSelectionLabel(jobsCtrl.selectedAssignedEmployees);
 
       return InkWell(
-        borderRadius: BorderRadius.circular(28),
+        borderRadius: BorderRadius.circular(12),
         onTap: () => showModalBottomSheet(
           context: context,
           isScrollControlled: true,
@@ -1076,7 +1343,7 @@ class _AssignedToFilterDropdown extends StatelessWidget {
         ),
         child: Container(
           height: 46,
-          width: 180,
+          width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 14),
           decoration: BoxDecoration(
             color: theme.McardBackground,
@@ -1104,13 +1371,6 @@ class _AssignedToFilterDropdown extends StatelessWidget {
         ),
       );
     });
-  }
-
-  String _selectedAssignedLabel(String id) {
-    if (id == 'unassigned') return 'Unassigned';
-    final empCtrl = Get.find<EmployeesController>();
-    final emp = empCtrl.employees.firstWhereOrNull((e) => e.id == id);
-    return emp?.fullName ?? emp?.name ?? 'Assigned To';
   }
 }
 
