@@ -1277,49 +1277,48 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
                                         ),
                                         if (AppPreferences.getRole() == 'owner')
                                           const SizedBox(width: 8),
-                                      ] else if (AppPreferences.getRole() ==
-                                          'owner') ...[
-                                        const Spacer(),
                                       ],
                                       if (AppPreferences.getRole() == 'owner')
-                                        InkWell(
-                                          onTap: () {
-                                            controller.deleteJob(job);
-                                          },
-                                          borderRadius: BorderRadius.circular(
-                                            8,
-                                          ),
-                                          child: Container(
-                                            height: 38,
-                                            alignment: Alignment.center,
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 12,
-                                              vertical: 0,
+                                        Expanded(
+                                          child: InkWell(
+                                            onTap: () {
+                                              controller.deleteJob(job);
+                                            },
+                                            borderRadius: BorderRadius.circular(
+                                              8,
                                             ),
-                                            decoration: BoxDecoration(
-                                              color: theme.isDarkMode
-                                                  ? const Color(
-                                                      0xFF7F1D1D,
-                                                    ).withValues(alpha: 0.25)
-                                                  : const Color(0xFFFEF2F2),
-                                              borderRadius:
-                                                  BorderRadius.circular(8),
-                                              border: Border.all(
+                                            child: Container(
+                                              height: 38,
+                                              alignment: Alignment.center,
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 12,
+                                                vertical: 0,
+                                              ),
+                                              decoration: BoxDecoration(
                                                 color: theme.isDarkMode
                                                     ? const Color(
-                                                        0xFF991B1B,
-                                                      ).withValues(alpha: 0.6)
-                                                    : const Color(0xFFFCA5A5),
+                                                        0xFF7F1D1D,
+                                                      ).withValues(alpha: 0.25)
+                                                    : const Color(0xFFFEF2F2),
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                                border: Border.all(
+                                                  color: theme.isDarkMode
+                                                      ? const Color(
+                                                          0xFF991B1B,
+                                                        ).withValues(alpha: 0.6)
+                                                      : const Color(0xFFFCA5A5),
+                                                ),
                                               ),
-                                            ),
-                                            child: Text(
-                                              "Delete Job Card",
-                                              style: TextStyle(
-                                                color: theme.isDarkMode
-                                                    ? const Color(0xFFFCA5A5)
-                                                    : const Color(0xFFDC2626),
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.bold,
+                                              child: Text(
+                                                "Delete Job Card",
+                                                style: TextStyle(
+                                                  color: theme.isDarkMode
+                                                      ? const Color(0xFFFCA5A5)
+                                                      : const Color(0xFFDC2626),
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
                                               ),
                                             ),
                                           ),
