@@ -687,10 +687,11 @@ class QuoteTabView extends StatelessWidget {
                     children: [
                       LayoutBuilder(
                         builder: (context, constraints) {
+                          // Resend only once sent; hasQuote just means a
+                          // quotation exists.
                           final isWaiting =
                               job.status.toLowerCase() == 'waiting' ||
-                              c.quotationSent.value ||
-                              job.hasQuote == true;
+                              c.quotationSent.value;
 
                           // If NOT waiting (single button) and enough width available, show side-by-side like Web!
                           // If waiting (two buttons) or narrow screen, stack vertically with Wrap to prevent any overflow.

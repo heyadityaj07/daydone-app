@@ -1573,10 +1573,9 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
         return Obx(() {
           final status = (controller.jobData.value?.status ?? 'created')
               .toLowerCase();
+          // hasQuote only means a quotation exists, not that it was sent.
           final bool isQuoteAlreadySent =
-              status == 'waiting' ||
-              controller.jobData.value?.hasQuote == true ||
-              controller.quotationSent.value;
+              status == 'waiting' || controller.quotationSent.value;
           final bool isQuoteSendDisabled =
               status == 'scheduled' ||
               status == 'completed' ||
