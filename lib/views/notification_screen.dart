@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:day_done/configure/theme_helper.dart';
 import 'package:day_done/controller/owner/NotificationController.dart';
+import 'package:day_done/model/payment_update.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -326,26 +327,13 @@ class NotificationScreen extends GetView<NotificationController> {
                 ),
               ),
               if (type == 'payment_verification_required')
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.amber,
-                    foregroundColor: Colors.black,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 2,
-                    ),
-                    minimumSize: const Size(0, 30),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
+                _VerifyPaymentAction(
+                  key: ValueKey(notification['id']),
+                  metadata: Map<String, dynamic>.from(
+                    notification['metadata'] ?? {},
                   ),
-                  onPressed: () =>
+                  onVerify: () =>
                       _showPaymentVerificationDialog(context, notification),
-                  child: const Text(
-                    "Verify",
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                  ),
                 ),
             ],
           ),
@@ -567,6 +555,107 @@ class NotificationScreen extends GetView<NotificationController> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// "Verify" while the payment is still waiting for a decision, then the
+/// decision itself. Follows the job, so it updates wherever the payment was
+/// handled.
+class _VerifyPaymentAction extends StatefulWidget {
+  final Map<String, dynamic> metadata;
+  final VoidCallback onVerify;
+
+  const _VerifyPaymentAction({
+    super.key,
+    required this.metadata,
+    required this.onVerify,
+  });
+
+  @override
+  State<_VerifyPaymentAction> createState() => _VerifyPaymentActionState();
+}
+
+class _VerifyPaymentActionState extends State<_VerifyPaymentAction> {
+  Stream<DocumentSnapshot<Map<String, dynamic>>>? _job;
+
+  @override
+  void initState() {
+    super.initState();
+    final jobId = widget.metadata['jobId']?.toString() ?? '';
+    if (jobId.isNotEmpty) {
+      _job = FirebaseFirestore.instance
+          .collection('jobs')
+          .doc(jobId)
+          .snapshots();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: _job,
+      builder: (context, snapshot) {
+        final records = snapshot.data?.data()?['paymentRecords'];
+        final status = records is List
+            ? notifiedPaymentStatus(
+                records,
+                paymentRecordId: widget.metadata['paymentRecordId']
+                    ?.toString(),
+                paymentRecordIndex:
+                    (widget.metadata['paymentRecordIndex'] as num?)?.toInt(),
+                amount: widget.metadata['amount'] as num? ?? 0,
+              )
+            : null;
+
+        if (status == 'pending_verification') {
+          return ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.amber,
+              foregroundColor: Colors.black,
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+              minimumSize: const Size(0, 30),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            onPressed: widget.onVerify,
+            child: const Text(
+              "Verify",
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+            ),
+          );
+        }
+
+        if (status != 'verified' && status != 'rejected') {
+          return const SizedBox.shrink();
+        }
+        final verified = status == 'verified';
+        final color = verified ? Colors.green : Colors.red;
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                verified ? Icons.check_circle : Icons.cancel,
+                size: 16,
+                color: color,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                verified ? "Verified" : "Rejected",
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

@@ -102,6 +102,29 @@ int findNotifiedPayment(
       : -1;
 }
 
+/// The status now of the payment a notification is about, or null when that
+/// payment can no longer be identified.
+String? notifiedPaymentStatus(
+  List<dynamic> records, {
+  String? paymentRecordId,
+  int? paymentRecordIndex,
+  required num amount,
+}) {
+  final id = paymentRecordId ?? '';
+  final index = paymentRecordIndex ?? -1;
+  final Object? record = id.isNotEmpty
+      ? records
+            .whereType<Map>()
+            .where((r) => r['paymentRecordId'] == id)
+            .firstOrNull
+      : (index >= 0 && index < records.length ? records[index] : null);
+  if (record is! Map) return null;
+  if (id.isEmpty && (_number(record['amount']) - amount).abs() >= 0.005) {
+    return null;
+  }
+  return record['status']?.toString();
+}
+
 /// Approves or rejects the pending payment at [index]. Status and totals come
 /// from every confirmed payment, as on the web.
 Map<String, dynamic> decidePayment(
