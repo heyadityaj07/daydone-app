@@ -217,8 +217,24 @@ class NotificationController extends GetxController {
     return null;
   }
 
-  bool _isNotificationRead(Map<String, dynamic> notification) =>
-      notification['isRead'] == true || notification['read'] == true;
+  /// Read state is per user, like web: `readBy[uid]`. The shared `isRead` /
+  /// `read` flags are only used for older notifications with no `readBy`.
+  bool _isNotificationRead(Map<String, dynamic> notification) {
+    final readBy = notification['readBy'];
+    if (readBy is Map) {
+      return readBy[_auth.currentUser?.uid] == true;
+    }
+    return notification['isRead'] == true || notification['read'] == true;
+  }
+
+  /// [notification]'s `readBy` with the current user marked as having read it.
+  Map<String, dynamic> _readByWithMe(Map<String, dynamic> notification) {
+    final existing = notification['readBy'];
+    return {
+      if (existing is Map) ...Map<String, dynamic>.from(existing),
+      _auth.currentUser?.uid ?? '': true,
+    };
+  }
 
   bool _isSameNotification(
     Map<String, dynamic> rawNotif,
@@ -300,12 +316,14 @@ class NotificationController extends GetxController {
     final previousRead = notif['isRead'];
     final previousReadAlias = notif['read'];
     final previousReadAt = notif['readAt'];
+    final previousReadBy = notif['readBy'];
     // ─── 1. Optimistic local update ─────────────────────────────────────
     final localIndex = notifications.indexWhere(
       (n) => n['id']?.toString() == notifId,
     );
     if (localIndex != -1) {
       final updated = Map<String, dynamic>.from(notifications[localIndex]);
+      updated['readBy'] = _readByWithMe(updated);
       updated['isRead'] = true;
       updated['read'] = true;
       updated['readAt'] = DateTime.now().millisecondsSinceEpoch;
@@ -356,8 +374,7 @@ class NotificationController extends GetxController {
 
         if (matchedIndex == -1 || notifs[matchedIndex] is! Map) return false;
         final rawMap = Map<String, dynamic>.from(notifs[matchedIndex] as Map);
-        rawMap['isRead'] = true;
-        rawMap['read'] = true;
+        rawMap['readBy'] = _readByWithMe(rawMap);
         rawMap['readAt'] = DateTime.now().millisecondsSinceEpoch;
         notifs[matchedIndex] = rawMap;
         transaction.update(docRef, {'notifications': notifs});
@@ -386,6 +403,11 @@ class NotificationController extends GetxController {
           reverted['read'] = previousReadAlias;
         } else {
           reverted.remove('read');
+        }
+        if (notif.containsKey('readBy')) {
+          reverted['readBy'] = previousReadBy;
+        } else {
+          reverted.remove('readBy');
         }
         if (notif.containsKey('readAt')) {
           reverted['readAt'] = previousReadAt;
@@ -453,6 +475,7 @@ class NotificationController extends GetxController {
     // 1. Optimistically update local state
     for (int i = 0; i < notifications.length; i++) {
       final item = Map<String, dynamic>.from(notifications[i]);
+      item['readBy'] = _readByWithMe(item);
       item['isRead'] = true;
       item['read'] = true;
       item['readAt'] ??= now;
@@ -474,8 +497,7 @@ class NotificationController extends GetxController {
           for (int i = 0; i < notifs.length; i++) {
             if (notifs[i] is Map) {
               final map = Map<String, dynamic>.from(notifs[i]);
-              map['isRead'] = true;
-              map['read'] = true;
+              map['readBy'] = _readByWithMe(map);
               if (map['readAt'] == null) {
                 map['readAt'] = now;
               }
