@@ -7442,7 +7442,8 @@ class JobDetailsController extends GetxController {
         schedAt = DateTime(date.year, date.month, date.day);
       }
       updates['siteVisitDate'] = Timestamp.fromDate(schedAt);
-      updates['scheduledAt'] = Timestamp.fromDate(schedAt);
+      // Web keeps site visit cards free of scheduledAt; clear older values.
+      updates['scheduledAt'] = null;
     }
     if (time != null) {
       updates['scheduledTime'] = time;
