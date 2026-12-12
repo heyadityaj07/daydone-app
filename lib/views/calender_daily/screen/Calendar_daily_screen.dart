@@ -486,8 +486,9 @@ class CalendarDailyScreen extends GetView<CalendarController> {
         holiday.startDate.year == holiday.endDate.year &&
         holiday.startDate.month == holiday.endDate.month &&
         holiday.startDate.day == holiday.endDate.day;
+    // A one-day holiday reads "Time: All day", like web's daily view.
     final dateLabel = isSameDay
-        ? DateFormat('dd MMMM yyyy').format(holiday.startDate)
+        ? 'Time: All day'
         : '$startDateStr - $endDateStr';
 
     return GestureDetector(
@@ -663,7 +664,9 @@ class CalendarDailyScreen extends GetView<CalendarController> {
                           Row(
                             children: [
                               Icon(
-                                Icons.calendar_today_outlined,
+                                isSameDay
+                                    ? Icons.access_time_rounded
+                                    : Icons.calendar_today_outlined,
                                 size: 13,
                                 color: theme.MsecondaryText,
                               ),
