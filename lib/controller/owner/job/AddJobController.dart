@@ -3178,7 +3178,10 @@ class AddJobController extends GetxController {
       'scheduledTime': scheduledTime.value != null && !noTimeRequired.value
           ? '${scheduledTime.value!.hour.toString().padLeft(2, '0')}:${scheduledTime.value!.minute.toString().padLeft(2, '0')}'
           : "N/A",
-      'noTimeRequired': noTimeRequired.value,
+      // A date with no time is "any time"; web reads this flag, not "N/A".
+      'noTimeRequired':
+          noTimeRequired.value ||
+          (scheduledDate.value != null && scheduledTime.value == null),
       'assignedEmployees': baseEmployees,
       'vatEnabled': vatEnabled.value,
       'vatRate': defaultVatRate.value,

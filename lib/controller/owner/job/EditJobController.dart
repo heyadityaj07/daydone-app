@@ -1188,7 +1188,13 @@ class EditJobController extends GetxController {
         pricesIncludeVAT: pricesIncludeVAT.value,
         scheduledAt: scheduledAt,
         endDate: endDate,
-        noTimeRequired: noDateRequired.value ? true : noTimeRequired.value,
+        // A date with no time is "any time"; web reads this flag, not "N/A".
+        noTimeRequired: noDateRequired.value
+            ? true
+            : noTimeRequired.value ||
+                  (!noDateRequired.value &&
+                      dateController.text.isNotEmpty &&
+                      timeController.text.isEmpty),
         isRecurring: isRecurring.value,
         recurringFrequency: _mapFrequency(recurringFrequency.value),
         recurringInterval: recurringInterval.value.toString(),
