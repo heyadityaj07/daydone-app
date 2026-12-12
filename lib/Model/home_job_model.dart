@@ -228,7 +228,8 @@ class HomeJobModel {
     if (normalized == 'paid') return 'Paid';
     if (normalized == 'partial') return 'Partial';
     if (normalized == 'overdue') return 'Overdue';
-    return normalized[0].toUpperCase() + normalized.substring(1);
+    final spaced = normalized.replaceAll('_', ' ');
+    return spaced[0].toUpperCase() + spaced.substring(1);
   }
 
   static double _parseDouble(dynamic value, {double fallback = 0.0}) {

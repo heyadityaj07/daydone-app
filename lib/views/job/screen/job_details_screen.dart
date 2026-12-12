@@ -1,3 +1,4 @@
+import 'package:day_done/configure/payment_status_color.dart';
 import 'package:day_done/configure/app_style.dart';
 import 'package:day_done/configure/color.dart';
 import 'package:day_done/configure/theme_helper.dart';
@@ -211,25 +212,7 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
     return true;
   }
 
-  Color _paymentColor(String status) {
-    switch (status.toLowerCase()) {
-      case 'paid':
-      case 'verified':
-      case 'succeeded':
-        return const Color(0xFF16A34A);
-      case 'partial':
-        return Colors.orange;
-      case 'overdue':
-      case 'rejected':
-        return Colors.red.shade700;
-      case 'refunded':
-        return Colors.purple;
-      case 'pending':
-      case 'unpaid':
-      default:
-        return Colors.red;
-    }
-  }
+  Color _paymentColor(String status) => paymentStatusColor(status);
 
   Color _statusColor(String status) {
     switch (status.toLowerCase()) {
@@ -906,15 +889,15 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
                                                   if (!job.isSiteVisit &&
                                                       job
                                                           .paymentStatus
-                                                          .isNotEmpty &&
-                                                      job.paymentStatus
-                                                              .toLowerCase() !=
-                                                          'unpaid' &&
-                                                      job.paymentStatus
-                                                              .toLowerCase() !=
-                                                          'pending')
+                                                          .isNotEmpty)
                                                     _pill(
-                                                      _cap(job.paymentStatus),
+                                                      _cap(
+                                                        job.displayPaymentStatus
+                                                            .replaceAll(
+                                                              '_',
+                                                              ' ',
+                                                            ),
+                                                      ),
                                                       _paymentColor(
                                                         job.paymentStatus,
                                                       ),

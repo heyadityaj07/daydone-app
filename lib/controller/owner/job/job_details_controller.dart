@@ -1,3 +1,4 @@
+import 'package:day_done/configure/payment_status_color.dart';
 import 'package:day_done/model/money.dart';
 import 'package:day_done/model/task_order.dart';
 import 'package:day_done/model/payment_update.dart';
@@ -1432,24 +1433,7 @@ class JobDetailsController extends GetxController {
     }
   }
 
-  Color getPaymentStatusColor(String status) {
-    switch (status.toLowerCase()) {
-      case 'paid':
-      case 'verified':
-      case 'succeeded':
-        return Colors.green;
-      case 'partial':
-        return Colors.orange;
-      case 'pending':
-      case 'pending_verification':
-        return Colors.amber;
-      case 'rejected':
-      case 'overdue':
-        return Colors.red;
-      default:
-        return Colors.grey;
-    }
-  }
+  Color getPaymentStatusColor(String status) => paymentStatusColor(status);
 
   String getStatusLabel(String raw) {
     return raw

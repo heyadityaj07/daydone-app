@@ -1,3 +1,4 @@
+import 'package:day_done/configure/payment_status_color.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:day_done/configure/frontfamily.dart';
 import 'package:day_done/configure/theme_helper.dart';
@@ -1647,14 +1648,7 @@ class JobCard extends StatelessWidget {
     }
 
     /// Payment color
-    Color paymentColor;
-    if (job.paymentStatus.toLowerCase() == "paid") {
-      paymentColor = Colors.green;
-    } else if (job.paymentStatus.toLowerCase() == "partial") {
-      paymentColor = Colors.red;
-    } else {
-      paymentColor = Colors.orange; // Pending/Unpaid
-    }
+    final Color paymentColor = paymentStatusColor(job.paymentStatus);
 
     final displayTitle = job.jobReference.isNotEmpty
         ? job.jobReference
