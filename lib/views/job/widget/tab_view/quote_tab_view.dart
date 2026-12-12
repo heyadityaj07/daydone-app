@@ -533,63 +533,23 @@ class QuoteTabView extends StatelessWidget {
                       ),
                       16.height,
                       Obx(() {
+                        // Same rule as web: a downloadable quote needs a named,
+                        // priced line item (a £0 price counts) and saved changes.
+                        final hasDownloadableQuote = c.jobTasks.any((t) {
+                          final qty =
+                              double.tryParse('${t['quantity'] ?? 1}') ?? 0;
+                          return '${t['name'] ?? ''}'.trim().isNotEmpty &&
+                              qty > 0 &&
+                              '${t['price'] ?? ''}'.trim().isNotEmpty;
+                        });
                         final downloadDisabled =
                             c.isDownloadingQuote.value ||
                             c.hasUnsavedChanges.value ||
-                            c.jobTasks.isEmpty;
-                        final sendDisabled =
-                            c.isSendingQuote.value ||
-                            c.isSavingChanges.value ||
-                            c.jobTasks.isEmpty ||
-                            c.jobData.value?.status == 'completed' ||
-                            c.jobData.value?.status == 'cancelled';
+                            !hasDownloadableQuote;
 
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            ElevatedButton.icon(
-                              onPressed: sendDisabled
-                                  ? null
-                                  : () => c.sendQuotation(),
-                              icon: c.isSendingQuote.value
-                                  ? const SizedBox(
-                                      width: 14,
-                                      height: 14,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: Colors.white,
-                                      ),
-                                    )
-                                  : const Icon(
-                                      Icons.send_rounded,
-                                      size: 16,
-                                      color: Colors.white,
-                                    ),
-                              label: Text(
-                                c.isSendingQuote.value
-                                    ? 'Sending Quote...'
-                                    : 'Send Quote to Customer',
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white,
-                                ),
-                              ),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF2563EB),
-                                disabledBackgroundColor: const Color(
-                                  0xFF2563EB,
-                                ).withValues(alpha: 0.5),
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 12,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                elevation: 0,
-                              ),
-                            ),
-                            10.height,
                             OutlinedButton.icon(
                               onPressed: downloadDisabled
                                   ? null
