@@ -8,6 +8,7 @@ import 'package:day_done/controller/owner/settings/settings_controller.dart';
 import 'package:day_done/extenstion/size_box.dart';
 import 'package:day_done/model/home_job_model.dart';
 import 'package:day_done/model/payment_setup.dart';
+import 'package:day_done/widget/expandable_text.dart';
 import 'package:day_done/widget/payment_setup_note.dart';
 import 'package:day_done/views/job/widget/tab_view/inline_quote_editor.dart';
 import 'package:flutter/material.dart';
@@ -941,7 +942,7 @@ class QuoteTabView extends StatelessWidget {
         ),
         if (job.rejectionReason.isNotEmpty) ...[
           8.height,
-          Text(
+          ExpandableText(
             'Reason: ${job.rejectionReason}',
             style: const TextStyle(
               fontSize: 12,
