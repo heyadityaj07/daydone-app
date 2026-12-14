@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -8,24 +7,8 @@ import '../../../configure/frontfamily.dart';
 import '../../../configure/theme_helper.dart';
 import '../../../controller/owner/customer/customer_maintenance_controller.dart';
 import '../../../model/maintenance_programme_model.dart';
-
-String _maintenanceMessageLabel(
-  dynamic source, {
-  required bool fallbackToCustom,
-}) {
-  final rawSource = source?.toString().trim() ?? '';
-  final normalizedSource = rawSource
-      .toLowerCase()
-      .replaceAll('_', ' ')
-      .replaceAll('-', ' ');
-
-  if (normalizedSource == 'custom') return 'custom';
-  if (normalizedSource == 'template' || normalizedSource == 'saved template') {
-    return 'saved template';
-  }
-  if (rawSource.isNotEmpty) return rawSource;
-  return fallbackToCustom ? 'custom' : 'saved template';
-}
+import '../../../model/maintenance_rules.dart';
+import '../widget/maintenance_history_list.dart';
 
 class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
   const CustomerMaintenanceScreen({super.key});
@@ -445,11 +428,11 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
                           programmeToEdit: fresh,
                         );
                       } else if (val == 'toggle') {
-                        controller.toggleProgramme(fresh);
+                        _confirmToggle(context, fresh);
                       } else if (val == 'history') {
                         _showHistoryModal(context, theme, fresh);
                       } else if (val == 'delete') {
-                        _confirmDelete(context, fresh.id);
+                        _confirmDelete(context, fresh);
                       }
                     },
                     itemBuilder: (ctx) => [
@@ -570,6 +553,14 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
                     ),
                   ],
                 ),
+                if (fresh.endDate != null)
+                  Text(
+                    'Ends ${DateFormat('d MMM yyyy').format(fresh.endDate!)}',
+                    style: outfitRegular(
+                      fontSize: 13,
+                      color: theme.MsecondaryText,
+                    ),
+                  ),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -628,14 +619,20 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
               ),
               const SizedBox(height: 12),
               // Upcoming Service Items
-              ...controller.getUpcomingServicesList(fresh, count: 3).map((
-                occ,
-              ) {
-                final dateStr = controller.getOccurrenceDateStr(occ) ?? '';
-                final status = (occ['lifecycleStatus'] ?? occ['status'] ?? 'pending').toString().toLowerCase();
-                final isSkipped =
-                    status == 'skipped' ||
-                    (dateStr.isNotEmpty && fresh.isServiceSkipped(dateStr));
+              if (controller.getUpcomingServicesList(fresh).isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    'No upcoming services for this programme.',
+                    style: outfitRegular(
+                      fontSize: 13,
+                      color: theme.MsecondaryText,
+                    ),
+                  ),
+                ),
+              ...controller.getUpcomingServicesList(fresh).take(3).map((occ) {
+                final String dateStr = occ['dueDate'];
+                final isSkipped = occ['lifecycleStatus'] == 'skipped';
                 final parsedDate = DateTime.tryParse(dateStr);
                 final dateDisplay = parsedDate != null
                     ? DateFormat('d MMM yyyy').format(parsedDate)
@@ -661,7 +658,11 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            isSkipped ? 'Skipped' : 'Scheduled',
+                            isSkipped
+                                ? 'Skipped'
+                                : isRetryingReminder(occ)
+                                ? 'Retrying'
+                                : 'Scheduled',
                             style: outfitRegular(
                               fontSize: 12,
                               color: isSkipped
@@ -673,10 +674,10 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
                       ),
                       // Web behaviour: skipped dates show NO button in the
                       // card — only the orange "Skipped" label is shown.
-                      if (!isSkipped)
+                      if (fresh.enabled && !isSkipped)
                         OutlinedButton(
                           onPressed: () =>
-                              _confirmSkipService(context, fresh, dateStr),
+                              _confirmSkipService(context, fresh, occ['id']),
                           style: OutlinedButton.styleFrom(
                             side: BorderSide(color: theme.MstrokeColor),
                             shape: RoundedRectangleBorder(
@@ -701,20 +702,21 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
                   ),
                 );
               }),
-              GestureDetector(
-                onTap: () => _showAllUpcomingModal(context, theme, fresh),
-                behavior: HitTestBehavior.opaque,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Text(
-                    'View all upcoming',
-                    style: outfitMedium(
-                      fontSize: 13,
-                      color: const Color(0xFF2563EB),
+              if (controller.getUpcomingServicesList(fresh).length > 3)
+                GestureDetector(
+                  onTap: () => _showAllUpcomingModal(context, theme, fresh),
+                  behavior: HitTestBehavior.opaque,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Text(
+                      'View all upcoming',
+                      style: outfitMedium(
+                        fontSize: 13,
+                        color: const Color(0xFF2563EB),
+                      ),
                     ),
                   ),
                 ),
-              ),
               const SizedBox(height: 16),
               Divider(color: theme.MstrokeColor, height: 1, thickness: 1),
               const SizedBox(height: 14),
@@ -755,7 +757,7 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
 
                   // 2. Turn reminders off / on
                   GestureDetector(
-                    onTap: () => controller.toggleProgramme(fresh),
+                    onTap: () => _confirmToggle(context, fresh),
                     behavior: HitTestBehavior.opaque,
                     child: Text(
                       fresh.enabled
@@ -794,7 +796,7 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
 
                   // 4. Delete programme
                   GestureDetector(
-                    onTap: () => _confirmDelete(context, fresh.id),
+                    onTap: () => _confirmDelete(context, fresh),
                     behavior: HitTestBehavior.opaque,
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -827,9 +829,8 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
   Future<void> _confirmSkipService(
     BuildContext context,
     MaintenanceProgrammeModel programme,
-    String dateStr,
+    String reminderId,
   ) async {
-    if (programme.isServiceSkipped(dateStr)) return;
     final theme = ThemeConfig(context);
     const actionLabel = 'Skip service';
     final confirmed = await showDialog<bool>(
@@ -927,7 +928,7 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
     );
 
     if (confirmed == true && context.mounted) {
-      await controller.toggleSkipService(programme, dateStr);
+      await controller.skipService(programme, reminderId);
     }
   }
 
@@ -995,9 +996,8 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
                             (p) => p.id == programme.id,
                           ) ??
                           programme;
-                      final occurrences = controller.getUpcomingOccurrences(
+                      final occurrences = controller.getUpcomingServicesList(
                         fresh,
-                        count: 12,
                       );
 
                       return ListView.separated(
@@ -1006,20 +1006,10 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
                         separatorBuilder: (_, __) =>
                             Divider(color: theme.MstrokeColor, height: 16),
                         itemBuilder: (context, idx) {
-                          final date = occurrences[idx];
-                          final dateStr = DateFormat('yyyy-MM-dd').format(date);
-                          final reminders = controller.programmeReminders[fresh.id];
-                          final matchingRem = reminders?.firstWhereOrNull(
-                            (r) => controller.getOccurrenceDateStr(r) == dateStr,
-                          );
-                          final remStatus = (matchingRem?['lifecycleStatus'] ??
-                                  matchingRem?['status'] ??
-                                  '')
-                              .toString()
-                              .toLowerCase();
-                          final isSkipped =
-                              fresh.isServiceSkipped(dateStr) ||
-                              remStatus == 'skipped';
+                          final occ = occurrences[idx];
+                          final String dateStr = occ['dueDate'];
+                          final date = DateTime.parse(dateStr);
+                          final isSkipped = occ['lifecycleStatus'] == 'skipped';
                           final display = DateFormat(
                             'd MMMM yyyy',
                           ).format(date);
@@ -1041,7 +1031,11 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    isSkipped ? 'Skipped' : 'Scheduled',
+                                    isSkipped
+                                        ? 'Skipped'
+                                        : isRetryingReminder(occ)
+                                        ? 'Retrying'
+                                        : 'Scheduled',
                                     style: outfitRegular(
                                       fontSize: 12,
                                       color: isSkipped
@@ -1051,12 +1045,12 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
                                   ),
                                 ],
                               ),
-                              if (!isSkipped)
+                              if (fresh.enabled && !isSkipped)
                                 OutlinedButton(
                                   onPressed: () => _confirmSkipService(
                                     context,
                                     fresh,
-                                    dateStr,
+                                    occ['id'],
                                   ),
                                   style: OutlinedButton.styleFrom(
                                     side: BorderSide(color: theme.MstrokeColor),
@@ -1099,778 +1093,161 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
     ThemeConfig theme,
     MaintenanceProgrammeModel programme,
   ) {
-    controller.fetchRemindersForProgramme(programme.id);
-    final isWide = MediaQuery.of(context).size.width >= 768;
-
-    if (isWide) {
-      showDialog(
-        context: context,
-        builder: (ctx) => Dialog(
-          backgroundColor: Colors.transparent,
-          insetPadding: const EdgeInsets.symmetric(
-            horizontal: 24,
-            vertical: 24,
-          ),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 680, maxHeight: 72),
-            child: _buildHistoryModalContent(
-              ctx,
-              theme,
-              programme,
-              isDialog: true,
-            ),
-          ),
-        ),
-      );
-    } else {
-      showModalBottomSheet(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: Colors.transparent,
-        builder: (ctx) =>
-            _buildHistoryModalContent(ctx, theme, programme, isDialog: false),
-      );
-    }
-  }
-
-  Widget _buildHistoryModalContent(
-    BuildContext ctx,
-    ThemeConfig theme,
-    MaintenanceProgrammeModel initialProgramme, {
-    required bool isDialog,
-  }) {
-    return Obx(() {
-      final freshProgramme =
-          controller.programmes.firstWhereOrNull(
-            (p) => p.id == initialProgramme.id,
-          ) ??
-          initialProgramme;
-
-      final reminders = controller.programmeReminders[freshProgramme.id];
-      final bool hasReminders = reminders != null && reminders.isNotEmpty;
-
-      final occurrences = controller.getAllOccurrencesForHistory(
-        freshProgramme,
-      );
-
-      final int totalItemCount = hasReminders
-          ? reminders.length
-          : occurrences.length;
-
-      DateTime? parseDate(dynamic v) {
-        if (v == null) return null;
-        if (v is Timestamp) return v.toDate();
-        if (v is String) return DateTime.tryParse(v);
-        return null;
-      }
-
-      return Container(
+    final history = controller.loadHistory(programme.id);
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.of(ctx).size.height * 0.85,
         ),
         decoration: BoxDecoration(
           color: theme.McardBackground,
-          borderRadius: isDialog
-              ? BorderRadius.circular(16)
-              : const BorderRadius.vertical(top: Radius.circular(20)),
-          boxShadow: isDialog
-              ? [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.15),
-                    blurRadius: 24,
-                    offset: const Offset(0, 8),
-                  ),
-                ]
-              : null,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
         ),
         child: SafeArea(
           top: false,
           child: Padding(
             padding: const EdgeInsets.all(20),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // ─── Header ──────────────────────────────────────────
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Expanded(
-                      child: Row(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Container(
-                            width: 38,
-                            height: 38,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFEFF6FF),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: const Color(0xFFDBEAFE),
-                              ),
-                            ),
-                            child: const Icon(
-                              Icons.history,
-                              color: Color(0xFF2563EB),
-                              size: 20,
+                          Text(
+                            'Service history',
+                            style: outfitBold(
+                              fontSize: 18,
+                              color: theme.MprimaryText,
                             ),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  'Maintenance history',
-                                  style: outfitMedium(
-                                    fontSize: 13,
-                                    color: const Color(0xFF2563EB),
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  freshProgramme.name,
-                                  style: outfitBold(
-                                    fontSize: 17,
-                                    color: theme.MprimaryText,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
+                          const SizedBox(height: 2),
+                          Text(
+                            programme.name,
+                            style: outfitRegular(
+                              fontSize: 13,
+                              color: theme.MsecondaryText,
                             ),
                           ),
                         ],
                       ),
                     ),
                     IconButton(
-                      icon: Icon(
-                        Icons.close,
-                        color: theme.MsecondaryText,
-                        size: 20,
-                      ),
+                      icon: Icon(Icons.close, color: theme.MsecondaryText),
                       onPressed: () => Navigator.of(ctx).pop(),
                     ),
                   ],
                 ),
-                const SizedBox(height: 14),
-
-                // ─── Service History Summary (Matching Web) ───────────────────
-                () {
-                  int sentCount = 0;
-                  int viewedCount = 0;
-                  int bookingCount = 0;
-
-                  if (hasReminders) {
-                    for (var r in reminders) {
-                      final st = (r['lifecycleStatus'] ?? '')
-                          .toString()
-                          .toLowerCase();
-                      if (st == 'sent') sentCount++;
-                      final v = r['view'];
-                      if (v is Map && ((v['count'] ?? 0) as num) > 0)
-                        viewedCount++;
-                      final b = r['booking'];
-                      if (b is Map &&
-                          (b['submittedAt'] != null ||
-                              b['enquiryId'] != null)) {
-                        bookingCount++;
-                      }
-                    }
-                  } else {
-                    final now = DateTime.now();
-                    final today = DateTime(now.year, now.month, now.day);
-                    for (int i = 0; i < occurrences.length; i++) {
-                      final sDate = occurrences[i];
-                      final sndDate = _calculateSendDate(sDate, freshProgramme);
-                      final sndDay = DateTime(
-                        sndDate.year,
-                        sndDate.month,
-                        sndDate.day,
-                      );
-                      final isSkp = freshProgramme.isServiceSkipped(
-                        DateFormat('yyyy-MM-dd').format(sDate),
-                      );
-                      final h = controller.getExecutionHistory(
-                        freshProgramme,
-                        serviceDate: sDate,
-                        sendDate: sndDate,
-                        cycleIndex: i,
-                      );
-
-                      final bool itemSent =
-                          !isSkp &&
-                          ((h != null &&
-                                  (h['sent'] == true ||
-                                      h['status'] == 'sent' ||
-                                      h['status'] == 'delivered' ||
-                                      h['status'] == 'completed' ||
-                                      h['status'] == 'processed' ||
-                                      h['delivered'] == true ||
-                                      h['isSent'] == true)) ||
-                              (sndDay.isBefore(today) ||
-                                  sndDay.isAtSameMomentAs(today)));
-
-                      if (itemSent) sentCount++;
-                      if (h != null &&
-                          (h['viewed'] == true ||
-                              h['opened'] == true ||
-                              h['isViewed'] == true)) {
-                        viewedCount++;
-                      }
-                      if (h != null &&
-                          (h['bookingRequested'] == true ||
-                              h['booked'] == true ||
-                              h['isBooked'] == true)) {
-                        bookingCount++;
-                      }
-                    }
-                  }
-
-                  return Row(
-                    children: [
-                      Icon(
-                        Icons.history,
-                        size: 15,
-                        color: theme.MsecondaryText,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Service history',
-                        style: outfitBold(
-                          fontSize: 13,
-                          color: theme.MprimaryText,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          '$totalItemCount cycles · $sentCount sent · $viewedCount viewed · $bookingCount bookings requested',
+                const SizedBox(height: 12),
+                Flexible(
+                  child: FutureBuilder<List<Map<String, dynamic>>>(
+                    future: history,
+                    builder: (_, snapshot) {
+                      if (snapshot.hasError) {
+                        return Text(
+                          'Unable to load the service history for this reminder.',
                           style: outfitRegular(
-                            fontSize: 12,
-                            color: theme.MsecondaryText,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  );
-                }(),
-                const SizedBox(height: 14),
-
-                // ─── Occurrence Cycles List ─────────────────────────
-                if (totalItemCount == 0)
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(vertical: 36),
-                    alignment: Alignment.center,
-                    child: Text(
-                      'No scheduled maintenance history found.',
-                      style: outfitRegular(
-                        fontSize: 13,
-                        color: theme.MsecondaryText,
-                      ),
-                    ),
-                  )
-                else
-                  Flexible(
-                    child: ListView.separated(
-                      shrinkWrap: true,
-                      physics: const BouncingScrollPhysics(),
-                      itemCount: totalItemCount,
-                      separatorBuilder: (_, __) => const SizedBox(height: 12),
-                      itemBuilder: (context, index) {
-                        DateTime serviceDate;
-                        DateTime sendDate;
-                        bool isSent = false;
-                        bool isCancelled = false;
-                        bool isSkipped = false;
-                        String? cancelReason;
-                        String? sentDateStr;
-                        bool isViewed = false;
-                        bool isBookingRequested = false;
-                        String messageType = _maintenanceMessageLabel(
-                          freshProgramme.rawData['messageSource'],
-                          fallbackToCustom: freshProgramme.notes.isNotEmpty,
-                        );
-                        final List<String> channelBadges = [];
-
-                        if (hasReminders) {
-                          final rem = reminders[index];
-                          serviceDate =
-                              parseDate(rem['dueDate']) ?? DateTime.now();
-                          sendDate =
-                              parseDate(rem['sendAt']) ??
-                              _calculateSendDate(serviceDate, freshProgramme);
-
-                          final status = (rem['lifecycleStatus'] ?? '')
-                              .toString()
-                              .toLowerCase()
-                              .trim();
-                          isCancelled = status == 'cancelled';
-                          isSent = status == 'sent';
-                          isSkipped =
-                              status == 'skipped' ||
-                              freshProgramme.isServiceSkipped(
-                                DateFormat('yyyy-MM-dd').format(serviceDate),
-                              );
-                          cancelReason =
-                              rem['cancelReason']?.toString() ??
-                              rem['cancelledReason']?.toString();
-
-                          final v = rem['view'];
-                          if (v is Map && ((v['count'] ?? 0) as num) > 0) {
-                            isViewed = true;
-                          }
-
-                          final b = rem['booking'];
-                          if (b is Map &&
-                              (b['submittedAt'] != null ||
-                                  b['enquiryId'] != null)) {
-                            isBookingRequested = true;
-                          }
-
-                          messageType = _maintenanceMessageLabel(
-                            rem['messageSource'] ??
-                                freshProgramme.rawData['messageSource'],
-                            fallbackToCustom: freshProgramme.notes.isNotEmpty,
-                          );
-
-                          // Channels from reminder document
-                          final ch = rem['channels'];
-                          if (ch is Map) {
-                            final email = ch['email'];
-                            final sms = ch['sms'];
-                            final emailStatus = email is Map
-                                ? (email['status'] ??
-                                      (email['enabled'] == true
-                                          ? 'pending'
-                                          : 'skipped'))
-                                : null;
-                            final smsStatus = sms is Map
-                                ? (sms['status'] ??
-                                      (sms['enabled'] == true
-                                          ? 'pending'
-                                          : 'skipped'))
-                                : null;
-
-                            if (isSent) {
-                              if (emailStatus == 'sent')
-                                channelBadges.add('Email Sent');
-                              else if (emailStatus == 'skipped')
-                                channelBadges.add('Email Skipped');
-                              if (smsStatus == 'sent')
-                                channelBadges.add('SMS Sent');
-                              else if (smsStatus == 'skipped')
-                                channelBadges.add('SMS Skipped');
-                            } else {
-                              if (emailStatus == 'skipped' &&
-                                  smsStatus == 'skipped') {
-                                channelBadges.add('Email & SMS Skipped');
-                              } else if (smsStatus == 'skipped') {
-                                channelBadges.add('SMS Skipped');
-                              } else if (emailStatus == 'skipped') {
-                                channelBadges.add('Email Skipped');
-                              }
-                            }
-                          } else {
-                            if (!freshProgramme.smsEnabled &&
-                                !freshProgramme.emailEnabled) {
-                              channelBadges.add('Email & SMS Skipped');
-                            } else if (!freshProgramme.smsEnabled) {
-                              channelBadges.add('SMS Skipped');
-                            } else if (!freshProgramme.emailEnabled) {
-                              channelBadges.add('Email Skipped');
-                            }
-                          }
-                        } else {
-                          // Fallback to calculated occurrences
-                          serviceDate = occurrences[index];
-                          sendDate = _calculateSendDate(
-                            serviceDate,
-                            freshProgramme,
-                          );
-                          final dateKey = DateFormat(
-                            'yyyy-MM-dd',
-                          ).format(serviceDate);
-                          isSkipped = freshProgramme.isServiceSkipped(dateKey);
-                          final execHistory = controller.getExecutionHistory(
-                            freshProgramme,
-                            dateStr: dateKey,
-                            serviceDate: serviceDate,
-                            sendDate: sendDate,
-                            cycleIndex: index,
-                          );
-
-                          final now = DateTime.now();
-                          final today = DateTime(now.year, now.month, now.day);
-                          final sendDay = DateTime(
-                            sendDate.year,
-                            sendDate.month,
-                            sendDate.day,
-                          );
-
-                          isSent =
-                              !isSkipped &&
-                              ((execHistory != null &&
-                                      (execHistory['sent'] == true ||
-                                          execHistory['status'] == 'sent' ||
-                                          execHistory['status'] ==
-                                              'delivered' ||
-                                          execHistory['status'] ==
-                                              'completed' ||
-                                          execHistory['status'] ==
-                                              'processed' ||
-                                          execHistory['delivered'] == true ||
-                                          execHistory['isSent'] == true)) ||
-                                  (sendDay.isBefore(today) ||
-                                      sendDay.isAtSameMomentAs(today)));
-
-                          sentDateStr = execHistory != null
-                              ? (execHistory['sentAt'] ??
-                                        execHistory['sentDate'])
-                                    ?.toString()
-                              : null;
-                          isViewed =
-                              execHistory != null &&
-                              (execHistory['viewed'] == true ||
-                                  execHistory['opened'] == true);
-                          isBookingRequested =
-                              execHistory != null &&
-                              (execHistory['bookingRequested'] == true ||
-                                  execHistory['booked'] == true);
-
-                          if (isSent) {
-                            if (freshProgramme.emailEnabled)
-                              channelBadges.add('Email Sent');
-                            else
-                              channelBadges.add('Email Skipped');
-                            if (freshProgramme.smsEnabled)
-                              channelBadges.add('SMS Sent');
-                            else
-                              channelBadges.add('SMS Skipped');
-                          } else {
-                            if (!freshProgramme.smsEnabled &&
-                                !freshProgramme.emailEnabled) {
-                              channelBadges.add('Email & SMS Skipped');
-                            } else if (!freshProgramme.smsEnabled) {
-                              channelBadges.add('SMS Skipped');
-                            } else if (!freshProgramme.emailEnabled) {
-                              channelBadges.add('Email Skipped');
-                            }
-                          }
-                        }
-
-                        return Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 14,
-                          ),
-                          decoration: BoxDecoration(
-                            color: theme.isDarkMode
-                                ? Colors.white.withValues(alpha: 0.04)
-                                : const Color(0xFFFFFFFF),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: theme.isDarkMode
-                                  ? Colors.white.withValues(alpha: 0.08)
-                                  : const Color(0xFFF3F4F6),
-                            ),
-                            boxShadow: theme.isDarkMode
-                                ? null
-                                : [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(
-                                        alpha: 0.02,
-                                      ),
-                                      blurRadius: 4,
-                                      offset: const Offset(0, 1),
-                                    ),
-                                  ],
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              // Top Row: Service date & Send date / status pill badge (Responsive layout to avoid truncation)
-                              LayoutBuilder(
-                                builder: (context, constraints) {
-                                  final isCompact = constraints.maxWidth < 420;
-
-                                  final badgeWidget = Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: isSent
-                                          ? (theme.isDarkMode
-                                                ? const Color(
-                                                    0xFF064E3B,
-                                                  ).withValues(alpha: 0.6)
-                                                : const Color(0xFFDCFCE7))
-                                          : isCancelled
-                                          ? (theme.isDarkMode
-                                                ? Colors.white.withValues(
-                                                    alpha: 0.08,
-                                                  )
-                                                : const Color(0xFFF3F4F6))
-                                          : isSkipped
-                                          ? const Color(0xFFFEF3C7)
-                                          : (theme.isDarkMode
-                                                ? Colors.white.withValues(
-                                                    alpha: 0.08,
-                                                  )
-                                                : const Color(0xFFF3F4F6)),
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    child: Text(
-                                      isSent
-                                          ? 'Sent'
-                                          : isCancelled
-                                          ? 'Cancelled'
-                                          : isSkipped
-                                          ? 'Skipped'
-                                          : 'Not sent yet',
-                                      style: outfitMedium(
-                                        fontSize: 11,
-                                        color: isSent
-                                            ? (theme.isDarkMode
-                                                  ? const Color(0xFF6EE7B7)
-                                                  : const Color(0xFF15803D))
-                                            : isCancelled
-                                            ? (theme.isDarkMode
-                                                  ? const Color(0xFF9CA3AF)
-                                                  : const Color(0xFF6B7280))
-                                            : isSkipped
-                                            ? const Color(0xFFB45309)
-                                            : (theme.isDarkMode
-                                                  ? const Color(0xFFD1D5DB)
-                                                  : const Color(0xFF4B5563)),
-                                      ),
-                                    ),
-                                  );
-
-                                  if (isCompact) {
-                                    return Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                '${DateFormat('d MMM yyyy').format(serviceDate)} service',
-                                                style: outfitBold(
-                                                  fontSize: 14,
-                                                  color: theme.MprimaryText,
-                                                ),
-                                              ),
-                                              const SizedBox(height: 3),
-                                              Text(
-                                                'Send date ${DateFormat('d MMM yyyy').format(sendDate)}',
-                                                style: outfitRegular(
-                                                  fontSize: 12,
-                                                  color: theme.MsecondaryText,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        badgeWidget,
-                                      ],
-                                    );
-                                  } else {
-                                    return Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Text(
-                                          '${DateFormat('d MMM yyyy').format(serviceDate)} service',
-                                          style: outfitBold(
-                                            fontSize: 14,
-                                            color: theme.MprimaryText,
-                                          ),
-                                        ),
-                                        Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Text(
-                                              'Send date ${DateFormat('d MMM yyyy').format(sendDate)}',
-                                              style: outfitRegular(
-                                                fontSize: 12,
-                                                color: theme.MsecondaryText,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            badgeWidget,
-                                          ],
-                                        ),
-                                      ],
-                                    );
-                                  }
-                                },
-                              ),
-                              const SizedBox(height: 12),
-                              // Middle Row: Sent, Viewed, Booking requested with icons
-                              Wrap(
-                                spacing: 20,
-                                runSpacing: 8,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.near_me_outlined,
-                                        size: 15,
-                                        color: theme.MsecondaryText,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        'Sent: ${isSent ? (sentDateStr ?? 'Yes') : (isCancelled ? 'No (cancelled)' : (isSkipped ? 'No (skipped)' : 'No (not sent yet)'))}',
-                                        style: outfitRegular(
-                                          fontSize: 12,
-                                          color: theme.MsecondaryText,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.visibility_outlined,
-                                        size: 15,
-                                        color: theme.MsecondaryText,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        'Viewed: ${isViewed ? 'Yes' : 'No'}',
-                                        style: outfitRegular(
-                                          fontSize: 12,
-                                          color: theme.MsecondaryText,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.person_outline,
-                                        size: 15,
-                                        color: theme.MsecondaryText,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        'Booking requested: ${isBookingRequested ? 'Yes' : 'No'}',
-                                        style: outfitRegular(
-                                          fontSize: 12,
-                                          color: theme.MsecondaryText,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 10),
-                              // Bottom Row: Message type, Channels & Cancel reason (Matching Web)
-                              Wrap(
-                                spacing: 16,
-                                runSpacing: 6,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  Text(
-                                    'Message: $messageType',
-                                    style: outfitRegular(
-                                      fontSize: 12,
-                                      color: theme.MsecondaryText,
-                                    ),
-                                  ),
-                                  ...channelBadges.map(
-                                    (b) => Text(
-                                      b,
-                                      style: outfitRegular(
-                                        fontSize: 12,
-                                        color: theme.MsecondaryText,
-                                      ),
-                                    ),
-                                  ),
-                                  if (isCancelled &&
-                                      cancelReason != null &&
-                                      cancelReason.isNotEmpty)
-                                    Text(
-                                      'Cancelled: $cancelReason',
-                                      style: outfitRegular(
-                                        fontSize: 12,
-                                        color: theme.MsecondaryText,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ],
+                            fontSize: 13,
+                            color: const Color(0xFFDC2626),
                           ),
                         );
-                      },
-                    ),
+                      }
+                      if (!snapshot.hasData) {
+                        return const Center(
+                          heightFactor: 3,
+                          child: CircularProgressIndicator(),
+                        );
+                      }
+                      return MaintenanceHistoryList(reminders: snapshot.data!);
+                    },
                   ),
+                ),
               ],
             ),
           ),
         ),
-      );
-    });
+      ),
+    );
   }
 
-  DateTime _calculateSendDate(
-    DateTime serviceDate,
-    MaintenanceProgrammeModel programme,
-  ) {
-    int daysBefore;
-    if (programme.leadTimeUnit == 'weeks') {
-      daysBefore = programme.leadTimeValue * 7;
-    } else {
-      daysBefore = programme.leadTimeValue;
-    }
-    if (daysBefore <= 0) daysBefore = 30;
-    return serviceDate.subtract(Duration(days: daysBefore));
-  }
-
-  void _confirmDelete(BuildContext context, String id) {
+  Future<bool> _confirmAction(
+    BuildContext context, {
+    required String title,
+    required String message,
+    required String confirmLabel,
+    required Color confirmColor,
+  }) async {
     final theme = ThemeConfig(context);
-    Get.dialog(
-      AlertDialog(
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
         backgroundColor: theme.McardBackground,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text(
-          'Delete Programme',
+          title,
           style: outfitBold(fontSize: 18, color: theme.MprimaryText),
         ),
         content: Text(
-          'Are you sure you want to remove this maintenance programme?',
+          message,
           style: outfitRegular(fontSize: 14, color: theme.MsecondaryText),
         ),
         actions: [
           TextButton(
-            onPressed: () => Get.back(),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
             child: Text(
               'Cancel',
               style: outfitMedium(fontSize: 14, color: theme.MsecondaryText),
             ),
           ),
           TextButton(
-            onPressed: () {
-              Get.back();
-              controller.deleteProgramme(id);
-            },
-            child: const Text('Delete', style: TextStyle(color: Colors.red)),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(
+              confirmLabel,
+              style: outfitMedium(fontSize: 14, color: confirmColor),
+            ),
           ),
         ],
       ),
     );
+    return confirmed == true;
+  }
+
+  Future<void> _confirmToggle(
+    BuildContext context,
+    MaintenanceProgrammeModel programme,
+  ) async {
+    final enable = !programme.enabled;
+    final confirmed = await _confirmAction(
+      context,
+      title: enable ? 'Turn reminders on?' : 'Turn reminders off?',
+      message: enable
+          ? 'Future reminders for this programme will be scheduled again.'
+          : 'Future reminders for this programme stop. Reminders already sent stay in the history.',
+      confirmLabel: enable ? 'Turn on' : 'Turn off',
+      confirmColor: enable ? const Color(0xFF2563EB) : const Color(0xFFDC2626),
+    );
+    if (confirmed) await controller.setProgrammeEnabled(programme, enable);
+  }
+
+  Future<void> _confirmDelete(
+    BuildContext context,
+    MaintenanceProgrammeModel programme,
+  ) async {
+    final confirmed = await _confirmAction(
+      context,
+      title: 'Delete this programme?',
+      message:
+          'Future reminders will stop and this programme will not continue. Reminders already sent stay in the history.',
+      confirmLabel: 'Delete programme',
+      confirmColor: const Color(0xFFDC2626),
+    );
+    if (confirmed) await controller.deleteProgramme(programme);
   }
 
   void _showAddProgrammeModal(
@@ -1879,52 +1256,34 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
     MaintenanceProgrammeModel? programmeToEdit,
   }) {
     final isEditing = programmeToEdit != null;
+    final initial = programmeToEdit == null
+        ? MaintenanceForm()
+        : MaintenanceForm.fromConfiguration(programmeToEdit.rawData);
     final nameController = TextEditingController(
-      text: programmeToEdit?.name ?? '',
+      text: initial.reminderName.isNotEmpty
+          ? initial.reminderName
+          : programmeToEdit?.name ?? '',
     );
     final customMessageController = TextEditingController(
-      text: programmeToEdit?.notes ?? '',
+      text: initial.customMessage,
     );
     final leadTimeController = TextEditingController(
-      text: '${programmeToEdit?.leadTimeValue ?? 4}',
+      text: initial.leadTimeValue,
     );
 
-    String messageSource =
-        (programmeToEdit?.rawData['messageSource'] ??
-        (programmeToEdit != null && programmeToEdit.notes.isNotEmpty
-            ? 'custom'
-            : 'template'));
-    String? selectedTemplateId = programmeToEdit?.rawData['templateId'];
-    DateTime? selectedStartDate = programmeToEdit?.dueDate;
-    String repeatPreset = programmeToEdit?.repeatPreset ?? 'months-3';
-    int customValue = 1;
-    String customUnit = 'months';
-    final raw = programmeToEdit?.rawData;
-    if (raw != null &&
-        raw['recurrence'] is Map &&
-        raw['recurrence']['customInterval'] is Map) {
-      customValue =
-          (raw['recurrence']['customInterval']['value'] as num?)?.toInt() ?? 1;
-      customUnit = (raw['recurrence']['customInterval']['unit'] ?? 'months')
-          .toString()
-          .toLowerCase()
-          .trim();
-    }
-    String endCondition =
-        (raw != null &&
-            raw['recurrence'] is Map &&
-            raw['recurrence']['endDate'] != null)
-        ? 'date'
-        : 'never';
-    DateTime? selectedEndDate =
-        (raw != null &&
-            raw['recurrence'] is Map &&
-            raw['recurrence']['endDate'] != null)
-        ? DateTime.tryParse(raw['recurrence']['endDate'].toString())
-        : null;
-    String leadTimeUnit = programmeToEdit?.leadTimeUnit ?? 'weeks';
-    bool emailEnabled = programmeToEdit?.emailEnabled ?? true;
-    bool smsEnabled = programmeToEdit?.smsEnabled ?? false;
+    String messageSource = initial.messageSource;
+    String? selectedTemplateId = initial.templateId.isEmpty
+        ? null
+        : initial.templateId;
+    DateTime? selectedStartDate = DateTime.tryParse(initial.startDate);
+    String repeatPreset = initial.repeatPreset;
+    int customValue = int.tryParse(initial.customValue) ?? 1;
+    String customUnit = initial.customUnit;
+    String endCondition = initial.endCondition;
+    DateTime? selectedEndDate = DateTime.tryParse(initial.endDate);
+    String leadTimeUnit = initial.leadTimeUnit;
+    bool emailEnabled = initial.emailEnabled;
+    bool smsEnabled = initial.smsEnabled;
 
     showModalBottomSheet(
       context: context,
@@ -2361,13 +1720,19 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
                         const SizedBox(height: 6),
                         GestureDetector(
                           onTap: () async {
-                            final initial = selectedStartDate ?? DateTime.now();
-                            final first = DateTime(2000);
+                            final today = DateUtils.dateOnly(DateTime.now());
+                            final saved = DateTime.tryParse(
+                              initial.startDate,
+                            );
+                            final first = saved != null && saved.isBefore(today)
+                                ? saved
+                                : today;
+                            final current = selectedStartDate ?? today;
                             final picked = await showDatePicker(
                               context: context,
-                              initialDate: initial.isBefore(first)
+                              initialDate: current.isBefore(first)
                                   ? first
-                                  : initial,
+                                  : current,
                               firstDate: first,
                               lastDate: DateTime.now().add(
                                 const Duration(days: 365 * 10),
@@ -2902,23 +2267,34 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
                             const SizedBox(width: 24),
                             GestureDetector(
                               onTap: () {
+                                if (!smsEnabled &&
+                                    controller.smsCredits.value < 1) {
+                                  return;
+                                }
                                 setModalState(() => smsEnabled = !smsEnabled);
                               },
                               behavior: HitTestBehavior.opaque,
                               child: Row(
                                 children: [
-                                  Checkbox(
-                                    value: smsEnabled,
-                                    activeColor: const Color(0xFF2563EB),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                    onChanged: (val) {
-                                      setModalState(
-                                        () => smsEnabled = val ?? false,
-                                      );
-                                    },
-                                  ),
+                                  Obx(() {
+                                    // Read first: Obx must always observe it.
+                                    final noCredits =
+                                        controller.smsCredits.value < 1;
+                                    return Checkbox(
+                                      value: smsEnabled,
+                                      activeColor: const Color(0xFF2563EB),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      onChanged: noCredits && !smsEnabled
+                                          ? null
+                                          : (val) {
+                                              setModalState(
+                                                () => smsEnabled = val ?? false,
+                                              );
+                                            },
+                                    );
+                                  }),
                                   Icon(
                                     Icons.chat_bubble_outline,
                                     size: 16,
@@ -2937,6 +2313,30 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
                             ),
                           ],
                         ),
+
+                        Obx(() {
+                          if (controller.smsCredits.value >= 1) {
+                            return const SizedBox.shrink();
+                          }
+                          return _formWarning(
+                            theme,
+                            smsEnabled
+                                ? 'SMS is on for this programme but you have no SMS credits left. Reminders will fail to send by SMS until you top up.'
+                                : "SMS unavailable - you don't have enough SMS credits.",
+                          );
+                        }),
+                        if (emailEnabled &&
+                            (controller.customer?.email ?? '').isEmpty)
+                          _formWarning(
+                            theme,
+                            'This customer has no email address. Email reminders will be skipped until one is added.',
+                          ),
+                        if (smsEnabled &&
+                            (controller.customer?.phone ?? '').isEmpty)
+                          _formWarning(
+                            theme,
+                            'This customer has no phone number. SMS reminders will be skipped until one is added.',
+                          ),
 
                         // ── Past Reminder Date Warning (Matching Web) ──────
                         if (isFirstReminderPast &&
@@ -2985,106 +2385,36 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
                               onPressed: controller.isSaving.value
                                   ? null
                                   : () async {
-                                      final name = nameController.text.trim();
-                                      if (name.isEmpty) {
-                                        Get.snackbar(
-                                          'Error',
-                                          'Please enter a reminder name',
-                                        );
-                                        return;
-                                      }
-
-                                      if (messageSource == 'custom' &&
-                                          customMessageController.text
-                                              .trim()
-                                              .isEmpty) {
-                                        Get.snackbar(
-                                          'Error',
-                                          'Please enter a custom message',
-                                        );
-                                        return;
-                                      }
-
-                                      if (messageSource == 'template' &&
-                                          (selectedTemplateId == null ||
-                                              selectedTemplateId!.isEmpty)) {
-                                        if (controller.templates.isNotEmpty) {
-                                          Get.snackbar(
-                                            'Error',
-                                            'Please select a template',
-                                          );
-                                          return;
-                                        }
-                                      }
-
-                                      if (selectedStartDate == null) {
-                                        Get.snackbar(
-                                          'Error',
-                                          'Please choose the first service due date',
-                                        );
-                                        return;
-                                      }
-
-                                      if (!emailEnabled && !smsEnabled) {
-                                        Get.snackbar(
-                                          'Error',
-                                          'Please enable at least Email or SMS',
-                                        );
-                                        return;
-                                      }
-
-                                      final leadVal =
-                                          int.tryParse(
-                                            leadTimeController.text.trim(),
-                                          ) ??
-                                          4;
-
                                       final nav = Navigator.of(ctx);
                                       FocusScope.of(context).unfocus();
 
-                                      final bool success;
-                                      if (isEditing) {
-                                        success = await controller
-                                            .updateProgramme(
-                                              id: programmeToEdit.id,
-                                              reminderName: name,
+                                      String format(DateTime? date) =>
+                                          date == null ? '' : dateOnly(date);
+                                      final success = await controller
+                                          .saveProgramme(
+                                            MaintenanceForm(
+                                              reminderName: nameController.text,
                                               messageSource: messageSource,
-                                              templateId: selectedTemplateId,
+                                              templateId:
+                                                  selectedTemplateId ?? '',
                                               customMessage:
-                                                  customMessageController.text
-                                                      .trim(),
-                                              startDate: selectedStartDate!,
+                                                  customMessageController.text,
+                                              startDate: format(
+                                                selectedStartDate,
+                                              ),
                                               repeatPreset: repeatPreset,
-                                              customValue: customValue,
+                                              customValue: '$customValue',
                                               customUnit: customUnit,
                                               endCondition: endCondition,
-                                              endDate: selectedEndDate,
-                                              leadTimeValue: leadVal,
+                                              endDate: format(selectedEndDate),
+                                              leadTimeValue:
+                                                  leadTimeController.text,
                                               leadTimeUnit: leadTimeUnit,
                                               emailEnabled: emailEnabled,
                                               smsEnabled: smsEnabled,
-                                            );
-                                      } else {
-                                        success = await controller
-                                            .createProgramme(
-                                              reminderName: name,
-                                              messageSource: messageSource,
-                                              templateId: selectedTemplateId,
-                                              customMessage:
-                                                  customMessageController.text
-                                                      .trim(),
-                                              startDate: selectedStartDate!,
-                                              repeatPreset: repeatPreset,
-                                              customValue: customValue,
-                                              customUnit: customUnit,
-                                              endCondition: endCondition,
-                                              endDate: selectedEndDate,
-                                              leadTimeValue: leadVal,
-                                              leadTimeUnit: leadTimeUnit,
-                                              emailEnabled: emailEnabled,
-                                              smsEnabled: smsEnabled,
-                                            );
-                                      }
+                                            ),
+                                            existing: programmeToEdit,
+                                          );
 
                                       if (success) {
                                         if (nav.canPop()) {
@@ -3140,6 +2470,35 @@ class CustomerMaintenanceScreen extends GetView<CustomerMaintenanceController> {
           },
         );
       },
+    );
+  }
+
+  Widget _formWarning(ThemeConfig theme, String text) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: theme.isDarkMode
+            ? const Color(0xFF78350F).withValues(alpha: 0.25)
+            : const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: theme.isDarkMode
+              ? const Color(0xFFB45309).withValues(alpha: 0.4)
+              : const Color(0xFFFDE68A),
+        ),
+      ),
+      child: Text(
+        text,
+        style: outfitRegular(
+          fontSize: 13,
+          color: theme.isDarkMode
+              ? const Color(0xFFFDE68A)
+              : const Color(0xFF92400E),
+          height: 1.4,
+        ),
+      ),
     );
   }
 }

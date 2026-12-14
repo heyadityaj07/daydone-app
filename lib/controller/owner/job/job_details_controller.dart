@@ -1,9 +1,15 @@
+import 'package:day_done/configure/payment_status_color.dart';
+import 'package:day_done/model/money.dart';
+import 'package:day_done/model/task_order.dart';
+import 'package:day_done/model/payment_update.dart';
+import 'package:day_done/services/job_payment_writer.dart';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive_io.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:day_done/services/invoice_delivery.dart';
 import 'package:day_done/configure/api_config.dart';
 import 'package:day_done/configure/color.dart';
 import 'package:day_done/configure/custom_snackbar.dart';
@@ -237,36 +243,6 @@ class JobDetailsController extends GetxController {
         }
       }
 
-      // ── Past-dated booking confirmation check ───────────────────────
-      if (_unsavedFields.containsKey('scheduledAt') &&
-          !_unsavedFields.containsKey('skipConfirmation')) {
-        final dynamic rawDate = _unsavedFields['scheduledAt'];
-        final DateTime? newDate = rawDate is DateTime
-            ? rawDate
-            : (rawDate != null ? DateTime.tryParse(rawDate.toString()) : null);
-        final bool noDate = _unsavedFields.containsKey('noDateRequired')
-            ? _unsavedFields['noDateRequired'] == true
-            : currentJob.noDateRequired;
-        if (!noDate &&
-            newDate != null &&
-            isPastScheduledDate(newDate) &&
-            hasEligibleBookingConfirmation()) {
-          final BuildContext? ctx = context ?? Get.context;
-          if (ctx != null) {
-            final theme = ThemeConfig(ctx);
-            final bool? shouldSkip = await showDialog<bool>(
-              context: ctx,
-              barrierDismissible: true,
-              builder: (c) => PastDatedJobDialog(isDarkMode: theme.isDarkMode),
-            );
-            if (shouldSkip == null) {
-              return false; // User dismissed / cancelled
-            }
-            _unsavedFields['skipConfirmation'] = shouldSkip;
-          }
-        }
-      }
-
       // ── Holiday / scheduling conflict check ──────────────────────────
       // Run when the date or assigned employees have been changed
       if (!skipConflictCheck &&
@@ -368,6 +344,14 @@ class JobDetailsController extends GetxController {
               );
             }
           }
+        }
+
+        // A new discount changes the total. (Line item changes save it below.)
+        if (!_hasUnsavedTasks &&
+            jobData.value != null &&
+            (payload.containsKey('discountType') ||
+                payload.containsKey('discountValue'))) {
+          payload['totalAmount'] = totalAmount;
         }
 
         batch.update(jobRef, payload);
@@ -491,6 +475,22 @@ class JobDetailsController extends GetxController {
     } finally {
       isSavingChanges.value = false;
     }
+  }
+
+  /// The job's documents in the `tasks` collection.
+  List<Map<String, dynamic>> _taskDocs = [];
+
+  /// A job that lists its line items by id was last saved on the web, so any
+  /// `employeeTasks` copy on it may be out of date: show the task documents.
+  /// Returns false for other jobs.
+  bool _syncTasksListedById(HomeJobModel job) {
+    if (!listsTaskIds(job.tasks)) return false;
+    if (_taskDocs.isNotEmpty) {
+      jobTasks.value = orderTasksByJob(job.tasks, _taskDocs)
+          .where((t) => (t['name'] ?? '').toString().trim().isNotEmpty)
+          .toList();
+    }
+    return true;
   }
 
   // ─── Firestore subscriptions ──────────────────────
@@ -760,7 +760,7 @@ class JobDetailsController extends GetxController {
             }
 
             // Sync jobTasks from job.effectiveTasks if available (Matches React web app)
-            if (!_hasUnsavedTasks) {
+            if (!_hasUnsavedTasks && !_syncTasksListedById(job)) {
               final rawEffective = job.effectiveTasks;
               if (rawEffective.isNotEmpty &&
                   rawEffective.any((t) => t is Map)) {
@@ -802,17 +802,22 @@ class JobDetailsController extends GetxController {
       _unsubs.add(jobSub.cancel);
 
       // Tasks listener
+      _taskDocs = [];
       final taskSub = _db
           .collection('tasks')
           .where('jobId', isEqualTo: targetDocId)
           .snapshots()
           .listen((snap) {
+            _taskDocs = snap.docs
+                .map((d) => {'id': d.id, ...d.data()})
+                .toList();
             if (_hasUnsavedTasks)
               return; // Skip updating from DB if we have unsaved local tasks
 
             // If the job document already has embedded tasks (employeeTasks or tasks),
             // those are the source of truth (matching React web app).
             final currentJob = jobData.value;
+            if (currentJob != null && _syncTasksListedById(currentJob)) return;
             final hasEmbeddedTasks =
                 currentJob != null &&
                 currentJob.effectiveTasks.isNotEmpty &&
@@ -965,7 +970,7 @@ class JobDetailsController extends GetxController {
       if (doc.exists) {
         final job = HomeJobModel.fromFirestore(doc);
         jobData.value = job;
-        if (!_hasUnsavedTasks) {
+        if (!_hasUnsavedTasks && !_syncTasksListedById(job)) {
           final rawEffective = job.effectiveTasks;
           if (rawEffective.isNotEmpty && rawEffective.any((t) => t is Map)) {
             final embeddedMaps = rawEffective
@@ -1030,6 +1035,8 @@ class JobDetailsController extends GetxController {
       recurringJobsLoading.value = false;
     }
   }
+
+  Future<void> reloadTenant() => _fetchTenant();
 
   Future<void> _fetchTenant() async {
     final tid =
@@ -1427,24 +1434,7 @@ class JobDetailsController extends GetxController {
     }
   }
 
-  Color getPaymentStatusColor(String status) {
-    switch (status.toLowerCase()) {
-      case 'paid':
-      case 'verified':
-      case 'succeeded':
-        return Colors.green;
-      case 'partial':
-        return Colors.orange;
-      case 'pending':
-      case 'pending_verification':
-        return Colors.amber;
-      case 'rejected':
-      case 'overdue':
-        return Colors.red;
-      default:
-        return Colors.grey;
-    }
-  }
+  Color getPaymentStatusColor(String status) => paymentStatusColor(status);
 
   String getStatusLabel(String raw) {
     return raw
@@ -1527,22 +1517,6 @@ class JobDetailsController extends GetxController {
     return fallback;
   }
 
-  Map<String, double> calculateVAT(
-    double amount,
-    double vatRate,
-    bool pricesIncludeVAT,
-  ) {
-    if (pricesIncludeVAT) {
-      double netAmount = amount / (1 + vatRate / 100);
-      double vatAmount = amount - netAmount;
-      return {'net': netAmount, 'vat': vatAmount, 'gross': amount};
-    } else {
-      double vatAmount = amount * (vatRate / 100);
-      double grossAmount = amount + vatAmount;
-      return {'net': amount, 'vat': vatAmount, 'gross': grossAmount};
-    }
-  }
-
   Map<String, dynamic>? calculateJobVATBreakdown({
     List<Map<String, dynamic>>? tasks,
   }) {
@@ -1562,7 +1536,7 @@ class JobDetailsController extends GetxController {
         customerData['vatExempt'] == true ||
         rawJobData['customerVatExempt'] == true;
 
-    double rawNet = 0, rawVat = 0;
+    final lines = <PricedLine>[];
     final Set<double> rateSet = {};
 
     for (var task in activeTasks) {
@@ -1582,12 +1556,7 @@ class JobDetailsController extends GetxController {
           ? _asDouble(rawVatRate)
           : defaultRate;
       rateSet.add(rate);
-
-      final calc = rate > 0
-          ? calculateVAT(lineTotal, rate, pricesIncludeVAT)
-          : {'net': lineTotal, 'vat': 0.0, 'gross': lineTotal};
-      rawNet += calc['net']!;
-      rawVat += calc['vat']!;
+      lines.add((amount: lineTotal, vatRate: rate));
     }
 
     String rateLabel = "";
@@ -1597,31 +1566,19 @@ class JobDetailsController extends GetxController {
       rateLabel = "Mixed";
     }
 
-    final double discountValue = jobData.value?.discountValue ?? 0.0;
-    final String discountType = jobData.value?.discountType ?? 'percent';
-
-    double discountAmount = 0.0;
-    if (discountValue > 0) {
-      if (discountType == 'percent' || discountType == 'percentage') {
-        discountAmount = rawNet * (discountValue / 100);
-      } else {
-        discountAmount = discountValue;
-      }
-    }
-
-    double discountedNet = (rawNet - discountAmount).clamp(
-      0.0,
-      double.infinity,
+    final totals = jobTotals(
+      lines,
+      pricesIncludeVAT: pricesIncludeVAT,
+      discountType: jobData.value?.discountType,
+      discountValue: jobData.value?.discountValue ?? 0.0,
     );
-    double discountedVat = rawNet > 0 ? (rawVat / rawNet) * discountedNet : 0.0;
-    double finalGross = discountedNet + discountedVat;
 
     return {
-      'rawNet': rawNet,
-      'discountAmount': discountAmount,
-      'net': discountedNet,
-      'vat': discountedVat,
-      'gross': finalGross,
+      'rawNet': totals.subtotal,
+      'discountAmount': totals.discount,
+      'net': totals.subtotal - totals.discount,
+      'vat': totals.vat,
+      'gross': totals.total,
       'rateLabel': rateLabel,
     };
   }
@@ -1915,9 +1872,13 @@ class JobDetailsController extends GetxController {
       final bool alreadySent =
           job.bookingConfirmationSent || job.bookingConfirmationSentAt != null;
 
-      if (!job.noDateRequired &&
-          job.scheduledAt != null &&
-          isPastScheduledDate(job.scheduledAt) &&
+      final bool isPast =
+          !job.noDateRequired && isPastScheduledDate(job.scheduledAt);
+
+      // Ask once: not after it was sent, or after the owner chose to skip.
+      if (isPast &&
+          !alreadySent &&
+          !job.skipConfirmation &&
           hasEligibleBookingConfirmation()) {
         final BuildContext? ctx = Get.context;
         if (ctx != null) {
@@ -1934,10 +1895,9 @@ class JobDetailsController extends GetxController {
         } else {
           resolvedSkipConfirmation = false;
         }
-      } else if (alreadySent) {
-        resolvedSkipConfirmation = true;
       } else {
-        resolvedSkipConfirmation = false;
+        resolvedSkipConfirmation =
+            alreadySent || (isPast && job.skipConfirmation);
       }
     }
 
@@ -2002,11 +1962,9 @@ class JobDetailsController extends GetxController {
         'updatedAt': FieldValue.serverTimestamp(),
       };
       if (isScheduling) {
+        // The backend sends the confirmation and records when it did. Marking
+        // it as sent here would make the backend skip it.
         updates['skipConfirmation'] = resolvedSkipConfirmation ?? false;
-        if (resolvedSkipConfirmation != true) {
-          updates['bookingConfirmationSent'] = true;
-          updates['bookingConfirmationSentAt'] = FieldValue.serverTimestamp();
-        }
       } else if (resolvedSkipConfirmation != null) {
         updates['skipConfirmation'] = resolvedSkipConfirmation;
       }
@@ -2080,16 +2038,6 @@ class JobDetailsController extends GetxController {
         status: newStatus,
         skipConfirmation:
             resolvedSkipConfirmation ?? jobData.value?.skipConfirmation,
-        bookingConfirmationSent:
-            (isScheduling && resolvedSkipConfirmation != true)
-            ? true
-            : jobData.value?.bookingConfirmationSent,
-        bookingConfirmationSentAt:
-            (isScheduling &&
-                resolvedSkipConfirmation != true &&
-                jobData.value?.bookingConfirmationSentAt == null)
-            ? DateTime.now()
-            : jobData.value?.bookingConfirmationSentAt,
       );
       jobData.refresh();
 
@@ -2100,12 +2048,6 @@ class JobDetailsController extends GetxController {
             : 'Job marked as ${getStatusLabel(newStatus)}',
         type: SnackType.success,
       );
-
-      // Auto-send invoice (sendInvoiceEmail cloud function) if enabled
-      if (newStatus == 'completed') {
-        // Runs in background so the status UI is not blocked
-        _autoSendInvoiceOnComplete();
-      }
 
       // Notify assigned employees
       final List<String> targetIds = List<String>.from(
@@ -2982,7 +2924,7 @@ class JobDetailsController extends GetxController {
         await Future.delayed(Duration(milliseconds: 550 - elapsed1));
       }
 
-      // ── Step 2: Creating invoice ────────────────────────────
+      // ── Step 2: Preparing invoice ───────────────────────────
       completionStep.value = 2;
       final step2Start = DateTime.now();
 
@@ -2996,21 +2938,12 @@ class JobDetailsController extends GetxController {
         await Future.delayed(Duration(milliseconds: 550 - elapsed2));
       }
 
-      // ── Step 3: Sending invoice to customer ─────────────────
+      // ── Step 3: Applying invoice settings ───────────────────
       completionStep.value = 3;
       final step3Start = DateTime.now();
 
-      final autoSet = tenantData['automationSettings'] as Map?;
-      final bool sendInvoiceEnabled =
-          autoSet?['sendInvoiceOnComplete'] != false;
-
-      if (sendInvoiceEnabled) {
-        try {
-          await sendInvoiceCloudFn(isAutoSend: true, showSnackbar: false);
-        } catch (e) {
-          debugPrint("Auto send invoice error (non-fatal): $e");
-        }
-      }
+      // The invoice is generated, synced to Xero and delivered by the backend's
+      // job-completion trigger. Sending from here too duplicated it.
 
       final elapsed3 = DateTime.now().difference(step3Start).inMilliseconds;
       if (elapsed3 < 600) {
@@ -3819,19 +3752,19 @@ class JobDetailsController extends GetxController {
     final job = jobData.value;
     if (job == null) return;
     try {
-      String invoiceType = 'full';
-      if (job.paymentTerms.startsWith('deposit_')) {
-        invoiceType = amountPaid == 0 ? 'deposit' : 'final';
-      }
+      final invoiceType = paymentStageFor(
+        total: totalAmount,
+        paid: amountPaid,
+        terms: job.paymentTerms,
+      );
 
       final effectiveTenantId =
           tenantId.isNotEmpty ? tenantId : job.tenantId;
-      final invoiceMatch = await PaymentIdentityService.selectPaymentInvoice(
+      final invoiceDocId = await PaymentIdentityService.selectPaymentInvoice(
         jobId: job.id,
         tenantId: effectiveTenantId,
         invoiceType: invoiceType,
       );
-      final invoiceDocId = invoiceMatch?['invoiceDocumentId'] as String?;
       final invoiceAllocation = PaymentIdentityService.buildInvoiceAllocation(
         invoiceDocumentId: invoiceDocId,
         invoiceType: invoiceType,
@@ -3858,34 +3791,23 @@ class JobDetailsController extends GetxController {
         referenceNumber: referenceNumber.isNotEmpty ? referenceNumber : null,
       ).toMap();
 
-      final currentRecords = List<dynamic>.from(job.paymentRecords ?? []);
-      currentRecords.add(record);
-
-      final newPaid = currentRecords
-          .where((r) => r['status'] == 'verified' || r['status'] == 'succeeded')
-          .fold(0.0, (s, r) => s + (r['amount'] as num? ?? 0).toDouble());
-
-      final newRemaining = (totalAmount - newPaid).clamp(0, double.infinity);
-      String newStatus = 'pending';
-      if (newPaid >= totalAmount) {
-        newStatus = 'paid';
-      } else if (newPaid > 0)
-        newStatus = 'partial';
-
-      await _db.collection('jobs').doc(job.id).update({
-        'paymentRecords': currentRecords,
-        'paymentStatus': newStatus,
-        'remainingAmount': newRemaining,
-        'amountPaid': newPaid, // Sync denormalized field
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+      final fields = await updateJobPayments(
+        _db,
+        job.id,
+        (current) => addPaymentOnce(current, record),
+        tenantId: effectiveTenantId,
+      );
 
       // Optimistic local update to ensure immediate UI feedback
-      jobData.value = job.copyWith(
-        paymentRecords: currentRecords,
-        paymentStatus: newStatus,
-        remainingAmount: newRemaining.toDouble(),
-        amountPaid: newPaid,
+      jobData.value = (jobData.value ?? job).copyWith(
+        paymentRecords: List<Map<String, dynamic>>.from(
+          (fields['paymentRecords'] as List).map(
+            (r) => Map<String, dynamic>.from(r as Map),
+          ),
+        ),
+        paymentStatus: fields['paymentStatus'] as String,
+        remainingAmount: fields['remainingAmount'] as double,
+        amountPaid: fields['amountPaid'] as double,
       );
       jobData.refresh();
 
@@ -3897,7 +3819,9 @@ class JobDetailsController extends GetxController {
     } catch (e) {
       AppSnackbar().show(
         title: 'Error',
-        message: 'Failed to record payment: $e',
+        message: e is FirebaseException && e.code == 'unavailable'
+            ? 'Could not reach the server. Check your connection and the payment history before trying again.'
+            : 'Failed to record payment: $e',
         type: SnackType.error,
       );
     }
@@ -3910,54 +3834,26 @@ class JobDetailsController extends GetxController {
     final job = jobData.value;
     if (job == null) return;
     try {
-      final records = List<dynamic>.from(job.paymentRecords ?? []);
-      // Find the matching record by paymentRecordId or status + amount
-      for (int i = 0; i < records.length; i++) {
-        final r = records[i];
-        final bool idMatches = paymentRecord['paymentRecordId'] != null &&
-            r['paymentRecordId'] != null &&
-            r['paymentRecordId'].toString().isNotEmpty &&
-            r['paymentRecordId'] == paymentRecord['paymentRecordId'];
-        final bool statusAndAmountMatch = (r['status'] == 'pending_verification' &&
-            r['amount'] == paymentRecord['amount']);
-
-        if (idMatches || statusAndAmountMatch) {
-          final recordMap = Map<String, dynamic>.from(r);
-          if (recordMap['paymentRecordId'] == null ||
-              recordMap['paymentRecordId'].toString().isEmpty) {
-            recordMap['paymentRecordId'] =
-                PaymentIdentityService.createPaymentRecordId('pay');
-          }
-          final currentUid = AppPreferences.getUserId() ??
-              FirebaseAuth.instance.currentUser?.uid ??
-              '';
-          records[i] = {
-            ...recordMap,
-            'status': approve ? 'verified' : 'rejected',
-            approve ? 'verifiedAt' : 'rejectedAt': Timestamp.now(),
-            approve ? 'verifiedBy' : 'rejectedBy': currentUid,
-          };
-          break;
-        }
-      }
-
-      final newPaid = records
-          .where((r) => r['status'] == 'verified' || r['status'] == 'succeeded')
-          .fold(0.0, (s, r) => s + (r['amount'] as num? ?? 0).toDouble());
-
-      final newRemaining = (totalAmount - newPaid).clamp(0, double.infinity);
-      String newStatus = 'pending';
-      if (newPaid >= totalAmount) {
-        newStatus = 'paid';
-      } else if (newPaid > 0)
-        newStatus = 'partial';
-
-      await _db.collection('jobs').doc(job.id).update({
-        'paymentRecords': records,
-        'paymentStatus': approve ? newStatus : job.paymentStatus,
-        'remainingAmount': newRemaining,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+      final userId = AppPreferences.getUserId() ??
+          FirebaseAuth.instance.currentUser?.uid ??
+          '';
+      await updateJobPayments(
+        _db,
+        job.id,
+        (current) => decidePayment(
+          current,
+          index: findPendingPayment(
+            current['paymentRecords'] as List? ?? const [],
+            paymentRecord,
+          ),
+          approve: approve,
+          userId: userId,
+          decidedAt: Timestamp.now(),
+          rejectionReason: paymentRecord['rejectionReason']?.toString(),
+          newRecordId: PaymentIdentityService.createPaymentRecordId('pay'),
+        ),
+        tenantId: tenantId,
+      );
 
       AppSnackbar().show(
         title: approve ? 'Payment Verified' : 'Payment Rejected',
@@ -5136,373 +5032,9 @@ class JobDetailsController extends GetxController {
     }
   }
 
-  /// True if completed job is awaiting invoice issuance before Xero sync (F10)
-  bool get shouldShowAwaitingIssuanceNotice {
-    final job = jobData.value;
-    if (job == null || job.status.toLowerCase() != 'completed') return false;
-    final accounting = tenantData['accountingIntegration'] as Map?;
-    final bool isXeroConnected = accounting?['connected'] == true;
-    final bool autoSync = accounting?['autoSync'] == true;
-    final autoSet = tenantData['automationSettings'] as Map?;
-    final bool autoSendEnabled = autoSet?['sendInvoiceOnComplete'] != false;
-    return isXeroConnected && autoSync && !autoSendEnabled;
-  }
-
-  /// Called right after a job is marked as completed.
-  /// Re-fetches tenant settings (they may have changed since the screen
-  /// was opened) and triggers the `sendInvoiceEmail` cloud function when
-  /// "Send invoice on job completion" is enabled.
-  ///
-  Future<void> _autoSendInvoiceOnComplete() async {
-    try {
-      await _fetchTenant();
-      final autoSet = tenantData['automationSettings'] as Map?;
-      // Missing value is treated as enabled (matches Profile settings default)
-      final bool enabled = autoSet?['sendInvoiceOnComplete'] != false;
-      if (!enabled) {
-        final accounting = tenantData['accountingIntegration'] as Map?;
-        final bool isXeroConnected = accounting?['connected'] == true;
-        final bool autoSync = accounting?['autoSync'] == true;
-        if (isXeroConnected && autoSync) {
-          AppSnackbar().show(
-            title: 'Awaiting Invoice Issuance',
-            message:
-                'Job completed. Issue or send the invoice to trigger Xero sync.',
-            type: SnackType.info,
-          );
-        }
-        return;
-      }
-      await sendInvoiceCloudFn(isAutoSend: true);
-    } catch (e) {
-      debugPrint('Auto-send invoice on complete failed: $e');
-    }
-  }
-
-  String _friendlyInvoiceError(Object e) {
-    if (e is FirebaseFunctionsException) {
-      final msg = (e.message ?? '').trim();
-      if (msg.isNotEmpty &&
-          msg.toUpperCase() != 'INTERNAL' &&
-          msg.length < 120) {
-        return msg;
-      }
-      switch (e.code) {
-        case 'unavailable':
-        case 'deadline-exceeded':
-          return 'Network issue. Please check your connection and try again.';
-        case 'permission-denied':
-        case 'unauthenticated':
-          return 'You do not have permission to send this invoice.';
-        default:
-          return 'Could not send the invoice. Please try again.';
-      }
-    }
-    final raw = e.toString().replaceFirst('Exception: ', '').trim();
-    if (raw.length < 120 && !raw.contains('#0')) return raw;
-    return 'Could not send the invoice. Please try again.';
-  }
-
-  Future<void> sendInvoiceCloudFn({
-    bool isAutoSend = false,
-    bool showSnackbar = true,
-  }) async {
-    final job = jobData.value;
-    if (job == null || isSendingInvoice.value) return;
-
-    isSendingInvoice.value = true;
-    try {
-      // Ensure tenant data is loaded
-      if (tenantData.isEmpty) {
-        await _fetchTenant();
-      }
-
-      // 1. Ensure customer data is loaded with ID
-      if (customerData.isEmpty && job.customerId.isNotEmpty) {
-        await _fetchCustomer(job.customerId);
-      }
-
-      final Map<String, dynamic> resolvedCustomer = customerData.isNotEmpty
-          ? Map<String, dynamic>.from(customerData)
-          : {};
-
-      // Ensure ID is present for Cloud Functions
-      if (!resolvedCustomer.containsKey('id') && job.customerId.isNotEmpty) {
-        resolvedCustomer['id'] = job.customerId;
-      }
-
-      final String custName =
-          resolvedCustomer['fullName'] ??
-          resolvedCustomer['name'] ??
-          job.customerName;
-
-      if (custName.isNotEmpty) {
-        resolvedCustomer['fullName'] = custName;
-        resolvedCustomer['name'] = custName;
-      } else {
-        resolvedCustomer['fullName'] = 'Customer';
-        resolvedCustomer['name'] = 'Customer';
-      }
-
-      resolvedCustomer['email'] = resolvedCustomer['email'] ?? '';
-      resolvedCustomer['phone'] =
-          resolvedCustomer['phone'] ?? resolvedCustomer['phoneNumber'] ?? '';
-      resolvedCustomer['address'] =
-          resolvedCustomer['address'] ?? job.customerAddress;
-
-      // 2. Calculate invoice amounts and type
-      double amountForPaymentLink = remainingAmount;
-      String invoiceType = 'full';
-
-      if (job.paymentTerms.startsWith("deposit_")) {
-        if (amountPaid == 0) {
-          invoiceType = 'deposit';
-          final depositPercentage = job.paymentTerms == "deposit_10"
-              ? 0.10
-              : 0.50;
-          amountForPaymentLink = totalAmount * depositPercentage;
-        } else {
-          invoiceType = 'final';
-          amountForPaymentLink = remainingAmount;
-        }
-      }
-
-      // 3. Handle Communication Preferences
-      // Default to email only if preferences are missing
-      bool sendEmail = true;
-      bool sendSMS = false;
-
-      final prefs = tenantData['communicationPreferences'];
-      if (prefs != null) {
-        final invPrefs = prefs['invoice'];
-        if (invPrefs != null) {
-          sendEmail = invPrefs['email'] ?? true;
-          sendSMS = invPrefs['sms'] ?? false;
-        }
-      }
-
-      // Validate prerequisites
-      if (sendSMS) {
-        final phone = resolvedCustomer['phone'] as String?;
-        final credits =
-            int.tryParse(tenantData['credits']?.toString() ?? '0') ?? 0;
-        if (phone == null || phone.isEmpty || credits < 1) {
-          sendSMS = false;
-        }
-      }
-
-      if (sendEmail && (resolvedCustomer['email'] as String).isEmpty) {
-        sendEmail = false;
-      }
-
-      if (!sendEmail && !sendSMS) {
-        throw Exception(
-          isAutoSend
-              ? "Job completed, but the invoice was not sent: customer has no email or phone."
-              : "No valid communication method (email/sms) available for this customer.",
-        );
-      }
-
-      // 4. Create Payment Link if applicable
-      String? paymentLinkUrl;
-      final allowedMethods = job.allowedPaymentMethods ?? [];
-      final bool isOnlinePaymentAllowed =
-          allowedMethods.contains('bank_transfer') ||
-          allowedMethods.contains('online_payment') ||
-          allowedMethods.contains('card_payment');
-      final stripe = tenantData['stripe'] as Map<String, dynamic>?;
-      final bool isStripeConnected =
-          (stripe != null &&
-              (stripe['payoutsEnabled'] == true ||
-                  stripe['chargesEnabled'] == true ||
-                  (stripe['accountId'] != null &&
-                      stripe['accountId'].toString().isNotEmpty))) ||
-          tenantData['isStripeConnected'] == true;
-
-      final String effectiveTenantId =
-          (job.tenantId.isNotEmpty
-                  ? job.tenantId
-                  : (tenantData['id']?.toString().isNotEmpty == true
-                        ? tenantData['id'].toString()
-                        : tenantId))
-              .trim();
-      final double cleanAmount = double.parse(
-        amountForPaymentLink.clamp(0.0, 9999999.0).toStringAsFixed(2),
-      );
-      final String recordId = job.id.trim();
-      final String jobTitle = job.title.trim();
-      final String description = jobTitle.isNotEmpty
-          ? 'Payment for Job: $jobTitle'
-          : (job.jobReference.isNotEmpty
-                ? 'Payment for Job ${job.jobReference}'
-                : 'Payment for Job: $recordId');
-
-      if (isOnlinePaymentAllowed &&
-          isStripeConnected &&
-          effectiveTenantId.isNotEmpty &&
-          recordId.isNotEmpty &&
-          cleanAmount >= 0.50) {
-        final Map<String, dynamic> paymentLinkPayload = {
-          'tenantId': effectiveTenantId,
-          'amount': cleanAmount,
-          'description': description,
-          'recordId': recordId,
-          'recordType': 'job',
-        };
-
-        // 1. Try Firebase callable first (native SDK handles auth and active project)
-        try {
-          debugPrint(
-            "Invoking createConnectPaymentLink callable with payload: $paymentLinkPayload",
-          );
-          final callable = FirebaseFunctions.instance.httpsCallable(
-            'createConnectPaymentLink',
-          );
-          final res = await callable.call(paymentLinkPayload);
-          debugPrint("createConnectPaymentLink callable response: ${res.data}");
-          if (res.data != null) {
-            if (res.data is Map) {
-              final map = res.data as Map;
-              paymentLinkUrl =
-                  (map['url'] ??
-                          map['paymentLink'] ??
-                          map['data']?['url'] ??
-                          map['result']?['url'])
-                      ?.toString();
-            } else if (res.data is String &&
-                res.data.toString().startsWith('http')) {
-              paymentLinkUrl = res.data.toString();
-            }
-          }
-        } catch (e) {
-          debugPrint("Payment link callable error: $e");
-        }
-
-        // 2. Fallback to HTTP POST
-        if (paymentLinkUrl == null || paymentLinkUrl.isEmpty) {
-          try {
-            final user = FirebaseAuth.instance.currentUser;
-            final token = await user?.getIdToken();
-            final headers = <String, String>{
-              'Content-Type': 'application/json',
-              if (token != null) 'Authorization': 'Bearer $token',
-            };
-            final linkResp = await http.post(
-              Uri.parse(ApiConfig.createConnectPaymentLinkUrl),
-              headers: headers,
-              body: jsonEncode({'data': paymentLinkPayload}),
-            );
-
-            debugPrint(
-              "Payment link HTTP fallback status: ${linkResp.statusCode}, body: ${linkResp.body}",
-            );
-
-            if (linkResp.statusCode == 200) {
-              final linkData = jsonDecode(linkResp.body);
-              if (linkData is Map) {
-                final resultObj =
-                    linkData['result'] ?? linkData['data'] ?? linkData;
-                if (resultObj is Map) {
-                  paymentLinkUrl =
-                      (resultObj['url'] ??
-                              resultObj['paymentLink'] ??
-                              resultObj['data']?['url'])
-                          ?.toString();
-                } else if (resultObj is String &&
-                    resultObj.startsWith('http')) {
-                  paymentLinkUrl = resultObj;
-                }
-              }
-            }
-          } catch (e) {
-            debugPrint("Payment link HTTP fallback error: $e");
-          }
-        }
-      }
-
-      // 5. Prepare Payload
-      final Map<String, dynamic> jobMap = Map<String, dynamic>.from(
-        job.toMap(),
-      );
-      jobMap['id'] = job.id;
-      if (paymentLinkUrl != null && paymentLinkUrl.isNotEmpty) {
-        jobMap['paymentLink'] = paymentLinkUrl;
-      }
-      if (isAutoSend) {
-        // Local job may not yet reflect the new status from Firestore
-        jobMap['status'] = 'completed';
-        jobMap['completedAt'] ??= DateTime.now();
-      }
-
-      final invoiceData = _sanitizeData({
-        'job': jobMap,
-        'tasks': jobTasks,
-        'tenantData': {...tenantData, 'id': effectiveTenantId},
-        'invoiceType': invoiceType,
-        'customerData': resolvedCustomer,
-        'paymentLink': paymentLinkUrl,
-        'frontendUrl': ApiConfig.webUrl,
-        'communicationMethod': {'email': sendEmail, 'sms': sendSMS},
-      });
-
-      // 6. Send via Cloud Functions
-      final List<Future<void>> sendPromises = [];
-
-      if (sendEmail) {
-        sendPromises.add(
-          FirebaseFunctions.instance
-              .httpsCallable('sendInvoiceEmail')
-              .call(invoiceData),
-        );
-      }
-
-      if (sendSMS) {
-        sendPromises.add(
-          FirebaseFunctions.instance
-              .httpsCallable('sendInvoiceSMS')
-              .call(invoiceData),
-        );
-      }
-
-      await Future.wait(sendPromises);
-
-      // 7. Update Job Status
-      invoiceSent.value = true;
-      final updateData = <String, dynamic>{
-        'invoiceSent': true,
-        'invoiceSentAt': FieldValue.serverTimestamp(),
-      };
-      if (paymentLinkUrl != null && paymentLinkUrl.isNotEmpty) {
-        updateData['paymentLink'] = paymentLinkUrl;
-      }
-      await _db.collection('jobs').doc(job.id).update(updateData);
-
-      if (showSnackbar) {
-        AppSnackbar().show(
-          title: 'Invoice Sent',
-          message: isAutoSend
-              ? 'Invoice sent to the customer automatically.'
-              : 'Invoice sent successfully!',
-          type: SnackType.success,
-        );
-      }
-    } catch (e) {
-      debugPrint('sendInvoiceCloudFn error: $e');
-      if (showSnackbar) {
-        AppSnackbar().show(
-          title: 'Invoice Not Sent',
-          message: _friendlyInvoiceError(e),
-          type: isAutoSend ? SnackType.warning : SnackType.error,
-        );
-      }
-    } finally {
-      isSendingInvoice.value = false;
-    }
-  }
-
   Future<void> resendReceiptEmail(String receiptNumber) async {
     final job = jobData.value;
-    if (job == null) return;
+    if (job == null || isResendingReceipt.value) return;
 
     resendingReceiptId.value = receiptNumber;
     isResendingReceipt.value = true;
@@ -5517,11 +5049,17 @@ class JobDetailsController extends GetxController {
           message: 'Receipt resent successfully!',
           type: SnackType.success,
         );
+      } else {
+        AppSnackbar().show(
+          title: 'Error',
+          message: 'The receipt could not be resent.',
+          type: SnackType.error,
+        );
       }
     } catch (e) {
       AppSnackbar().show(
         title: 'Error',
-        message: 'Failed to resend receipt: $e',
+        message: 'Failed to resend receipt: ${backendErrorMessage(e)}',
         type: SnackType.error,
       );
     } finally {
@@ -5610,891 +5148,34 @@ class JobDetailsController extends GetxController {
     }
   }
 
+  /// Downloads the quote rendered by the backend, the same PDF as the web.
   Future<void> generateQuotePDF() async {
     final job = jobData.value;
     if (job == null) return;
 
-    // Auto-confirm if currently waiting
-    if (job.status.toLowerCase() == 'waiting') {
-      await updateStatus('confirmed');
-    }
-
     isDownloadingQuote.value = true;
     try {
-      final customer = customerData;
-      final tenant = tenantData;
+      final result = await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('generateQuotePdfFunction')
+          .call({
+            'tenantId': tenantId.isNotEmpty ? tenantId : job.tenantId,
+            'jobId': job.id,
+          });
+      final bytes = base64Decode(result.data['base64'] as String);
 
-      final customerName = _cleanPdfText(
-        (customer['fullName'] ??
-                customer['name'] ??
-                job.customerName ??
-                "Customer")
-            .toString(),
-      );
-      final customerAddress = _cleanPdfText(
-        (job.propertyAddress.isNotEmpty
-                ? job.propertyAddress
-                : (customer['address'] ?? job.customerAddress ?? ""))
-            .toString(),
-      );
-      final customerPhone = _cleanPdfText(
-        (customer['phoneNumber'] ?? customer['phone'] ?? "").toString(),
-      );
-      final customerEmail = _cleanPdfText((customer['email'] ?? "").toString());
-
-      final businessName = _cleanPdfText(
-        (tenant['businessName'] ?? "Business").toString(),
-      );
-      String businessAddress = "";
-      final rawAddress = tenant['address'];
-      if (rawAddress is Map) {
-        final parts =
-            [
-                  rawAddress['street'],
-                  rawAddress['city'],
-                  rawAddress['state'],
-                  rawAddress['zipCode'],
-                  rawAddress['country'],
-                ]
-                .where((p) => p != null && p.toString().trim().isNotEmpty)
-                .map((p) => _cleanPdfText(p.toString().trim()))
-                .toList();
-        businessAddress = parts.join(', ');
-      } else if (rawAddress is String) {
-        businessAddress = _cleanPdfText(rawAddress);
-      }
-      final businessPhone = _cleanPdfText(
-        (tenant['phoneNumber'] ?? tenant['phone'] ?? "").toString(),
-      );
-      final businessEmail = _cleanPdfText((tenant['email'] ?? "").toString());
-
-      final vatMeta = getJobVatMeta();
-      final bool isCustomerVatExempt =
-          customer['vatExempt'] == true ||
-          rawJobData['customerVatExempt'] == true ||
-          job.customerVatExempt == true;
-      final bool vatEnabled =
-          (vatMeta['vatEnabled'] == true) && !isCustomerVatExempt;
-      final vatSnapshotNumber =
-          (vatMeta['vatNumber'] ?? tenant['vatSettings']?['vatNumber'] ?? "")
-              .toString()
-              .trim();
-
-      // Tasks
-      final activeTasks = activeQuoteTasks;
-
-      // Grouping
-      final rawLineItemGroups = job.lineItemGroups;
-      final groupMap = <String, String>{};
-      if (rawLineItemGroups.isNotEmpty) {
-        for (var g in rawLineItemGroups) {
-          if (g is Map) {
-            final gid = (g['id'] ?? '').toString().trim();
-            final gname = (g['name'] ?? '').toString().trim();
-            if (gid.isNotEmpty && gname.isNotEmpty) {
-              groupMap[gid] = gname;
-            }
-          }
-        }
-      }
-
-      final List<Map<String, dynamic>> displayTasks = [];
-      if (groupMap.isNotEmpty) {
-        final Set<int> addedIndices = {};
-        for (var group in rawLineItemGroups) {
-          if (group is! Map) continue;
-          final gid = (group['id'] ?? '').toString().trim();
-          final gname = (group['name'] ?? '').toString().trim();
-          for (int i = 0; i < activeTasks.length; i++) {
-            if (addedIndices.contains(i)) continue;
-            final t = activeTasks[i];
-            final tGid = (t['groupId'] ?? '').toString().trim();
-            final tCat = (t['category'] ?? '').toString().trim();
-            if ((gid.isNotEmpty && tGid == gid) ||
-                (gname.isNotEmpty &&
-                    (tGid.toLowerCase() == gname.toLowerCase() ||
-                        tCat.toLowerCase() == gname.toLowerCase()))) {
-              displayTasks.add({...t, '_resolvedGroupName': gname});
-              addedIndices.add(i);
-            }
-          }
-        }
-        for (int i = 0; i < activeTasks.length; i++) {
-          if (!addedIndices.contains(i)) {
-            displayTasks.add({...activeTasks[i], '_resolvedGroupName': ''});
-          }
-        }
-      } else {
-        for (var t in activeTasks) {
-          displayTasks.add({...t, '_resolvedGroupName': ''});
-        }
-      }
-
-      // Financials
-      final vatData = calculateJobVATBreakdown(tasks: activeTasks);
-      final bool hasVat =
-          vatEnabled &&
-          vatData != null &&
-          ((vatData['vat'] as num?)?.toDouble() ?? 0.0) > 0;
-
-      double subtotalNet = 0.0;
-      double discountAmount = 0.0;
-      double vatAmount = 0.0;
-      double totalValue = 0.0;
-      final double discountValue = job.discountValue ?? 0.0;
-      final String discountType = job.discountType == 'fixed'
-          ? 'fixed'
-          : 'percent';
-
-      if (hasVat) {
-        subtotalNet = (vatData['rawNet'] as num).toDouble();
-        discountAmount = (vatData['discountAmount'] as num).toDouble();
-        vatAmount = (vatData['vat'] as num).toDouble();
-        totalValue = (vatData['gross'] as num).toDouble();
-      } else {
-        final tasksSum = activeTasks.fold<double>(0.0, (acc, item) {
-          final price = item['price'] is String
-              ? (double.tryParse(item['price']) ?? 0.0)
-              : (item['price'] as num? ?? 0).toDouble();
-          final qty = _asDouble(item['quantity'], fallback: 1.0);
-          return acc + (price * qty);
-        });
-        subtotalNet = activeTasks.isNotEmpty
-            ? tasksSum
-            : (job.totalAmount > 0 ? job.totalAmount : tasksSum);
-
-        if (discountValue > 0) {
-          if (discountType == 'percent' || discountType == 'percentage') {
-            discountAmount = subtotalNet * (discountValue / 100);
-          } else {
-            discountAmount = discountValue;
-          }
-        }
-        totalValue = (subtotalNet - discountAmount).clamp(0.0, double.infinity);
-        vatAmount = 0.0;
-      }
-      totalValue = calculateQuoteTotal(activeTasks);
-
-      int depositPct = 0;
-      if (job.paymentTerms.startsWith('deposit_')) {
-        final pctStr = job.paymentTerms.replaceAll('deposit_', '');
-        depositPct = int.tryParse(pctStr) ?? 0;
-      }
-      final double depositAmount = totalValue * (depositPct / 100.0);
-      final double remainingAmount = totalValue - depositAmount;
-
-      final pdfTheme = await _getPdfTheme();
-      final pdf = pw.Document(theme: pdfTheme);
-      final logo = await _getImage(tenant['logoUrl']);
-
-      final primaryBlue = PdfColor.fromInt(0xFF2563EB);
-      final lightBlueBg = PdfColor.fromInt(0xFFEFF6FF);
-      final strokeBlue = PdfColor.fromInt(0xFFDBEAFE);
-      final textDark = PdfColor.fromInt(0xFF0F172A);
-      final textGrey = PdfColor.fromInt(0xFF64748B);
-      final borderGrey = PdfColor.fromInt(0xFFE2E8F0);
-      final purpleBg = PdfColor.fromInt(0xFFF3E8FF);
-      final purpleText = PdfColor.fromInt(0xFF7E22CE);
-
-      final rawTerms =
-          (rawJobData['quoteTerms'] ?? job.termsVersionId)?.toString() ?? '';
-      final termsText = _cleanPdfText(
-        rawTerms.isNotEmpty
-            ? rawTerms
-            : ((tenant['termsAndConditions'] != null &&
-                      tenant['termsAndConditions'].toString().isNotEmpty)
-                  ? tenant['termsAndConditions'].toString()
-                  : ((tenant['quoteTerms'] != null &&
-                            tenant['quoteTerms'].toString().isNotEmpty)
-                        ? tenant['quoteTerms'].toString()
-                        : "A standard Terms and Conditions agreement includes the following core content: Acceptable Use & User Guidelines: Defines permitted and prohibited behaviors, setting out exactly what a user can and cannot do on your platform. Intellectual Property: Protects your copyrights, trademarks, and trade secrets, clarifying that all platform content belongs to you. Limitation of Liability & Warranty Disclaimers: Disclaims responsibility for specific damages and limits the financial or legal responsibility of the business if something goes wrong. Account Termination: Explains the conditions under which the business can suspend or terminate user accounts for violating the guidelines. Governing Law: States which region's or country's laws will apply if a legal dispute arises. Payment & Refund Terms: Applicable if the website or app involves subscriptions, sales, or digital products. Changes to Terms: Reserves the business's right to update or modify th")),
-      );
-
-      pdf.addPage(
-        pw.MultiPage(
-          theme: pdfTheme,
-          pageFormat: PdfPageFormat.a4,
-          margin: const pw.EdgeInsets.all(32),
-          header: (context) {
-            return pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Row(
-                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                  crossAxisAlignment: pw.CrossAxisAlignment.start,
-                  children: [
-                    pw.Row(
-                      crossAxisAlignment: pw.CrossAxisAlignment.start,
-                      children: [
-                        if (logo != null)
-                          pw.Container(
-                            width: 44,
-                            height: 44,
-                            margin: const pw.EdgeInsets.only(right: 12),
-                            child: pw.ClipRRect(
-                              horizontalRadius: 6,
-                              verticalRadius: 6,
-                              child: pw.Image(logo, fit: pw.BoxFit.cover),
-                            ),
-                          ),
-                        pw.Column(
-                          crossAxisAlignment: pw.CrossAxisAlignment.start,
-                          children: [
-                            pw.Text(
-                              businessName,
-                              style: pw.TextStyle(
-                                fontSize: 15,
-                                fontWeight: pw.FontWeight.bold,
-                                color: textDark,
-                              ),
-                            ),
-                            if (businessAddress.isNotEmpty) ...[
-                              pw.SizedBox(height: 2),
-                              pw.Text(
-                                businessAddress,
-                                style: pw.TextStyle(
-                                  fontSize: 8,
-                                  color: textGrey,
-                                ),
-                              ),
-                            ],
-                            if (businessPhone.isNotEmpty) ...[
-                              pw.SizedBox(height: 1),
-                              pw.Text(
-                                "Phone: $businessPhone",
-                                style: pw.TextStyle(
-                                  fontSize: 8,
-                                  color: textGrey,
-                                ),
-                              ),
-                            ],
-                            if (businessEmail.isNotEmpty) ...[
-                              pw.SizedBox(height: 1),
-                              pw.Text(
-                                "Email: $businessEmail",
-                                style: pw.TextStyle(
-                                  fontSize: 8,
-                                  color: textGrey,
-                                ),
-                              ),
-                            ],
-                            if (hasVat && vatSnapshotNumber.isNotEmpty) ...[
-                              pw.SizedBox(height: 1),
-                              pw.Text(
-                                "VAT Reg No: $vatSnapshotNumber",
-                                style: pw.TextStyle(
-                                  fontSize: 8,
-                                  color: textGrey,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ],
-                    ),
-                    pw.Column(
-                      crossAxisAlignment: pw.CrossAxisAlignment.end,
-                      children: [
-                        pw.Text(
-                          "QUOTATION",
-                          style: pw.TextStyle(
-                            fontSize: 18,
-                            fontWeight: pw.FontWeight.bold,
-                            color: primaryBlue,
-                          ),
-                        ),
-                        pw.SizedBox(height: 4),
-                        _pdfInfoRow(
-                          "Quote #:",
-                          job.jobReference.isNotEmpty
-                              ? job.jobReference
-                              : job.id.substring(0, 8).toUpperCase(),
-                        ),
-                        _pdfInfoRow(
-                          "Date:",
-                          DateFormat(
-                            'dd/MM/yyyy',
-                          ).format(job.createdAt ?? DateTime.now()),
-                        ),
-                        pw.SizedBox(height: 4),
-                        pw.Container(
-                          padding: const pw.EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: pw.BoxDecoration(
-                            color: lightBlueBg,
-                            borderRadius: const pw.BorderRadius.all(
-                              pw.Radius.circular(12),
-                            ),
-                            border: pw.Border.all(color: strokeBlue),
-                          ),
-                          child: pw.Row(
-                            mainAxisSize: pw.MainAxisSize.min,
-                            children: [
-                              pw.Container(
-                                width: 5,
-                                height: 5,
-                                decoration: pw.BoxDecoration(
-                                  color: primaryBlue,
-                                  shape: pw.BoxShape.circle,
-                                ),
-                              ),
-                              pw.SizedBox(width: 4),
-                              pw.Text(
-                                "Valid quotation",
-                                style: pw.TextStyle(
-                                  fontSize: 8,
-                                  fontWeight: pw.FontWeight.bold,
-                                  color: primaryBlue,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                pw.SizedBox(height: 14),
-              ],
-            );
-          },
-          footer: (context) {
-            final footerName = businessName.isNotEmpty
-                ? businessName
-                : (customerName.isNotEmpty ? customerName : "DayDone");
-            return pw.Column(
-              children: [
-                pw.Divider(thickness: 0.5, color: PdfColors.grey300),
-                pw.SizedBox(height: 4),
-                pw.Row(
-                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                  children: [
-                    pw.Text(
-                      footerName,
-                      style: const pw.TextStyle(
-                        fontSize: 8,
-                        color: PdfColors.grey500,
-                      ),
-                    ),
-                    pw.Text(
-                      "Page ${context.pageNumber} of ${context.pagesCount}",
-                      style: const pw.TextStyle(
-                        fontSize: 8,
-                        color: PdfColors.grey500,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            );
-          },
-          build: (context) {
-            final List<pw.TableRow> tableRows = [];
-
-            // Table Header
-            tableRows.add(
-              pw.TableRow(
-                decoration: pw.BoxDecoration(color: primaryBlue),
-                children: [
-                  _buildTableCell("Description", isHeader: true),
-                  _buildTableCell(
-                    "Qty",
-                    isHeader: true,
-                    textAlign: pw.TextAlign.center,
-                  ),
-                  _buildTableCell(
-                    "Unit Price",
-                    isHeader: true,
-                    textAlign: pw.TextAlign.right,
-                  ),
-                  if (hasVat)
-                    _buildTableCell(
-                      "VAT Rate",
-                      isHeader: true,
-                      textAlign: pw.TextAlign.right,
-                    ),
-                  _buildTableCell(
-                    "Line Total",
-                    isHeader: true,
-                    textAlign: pw.TextAlign.right,
-                    isLast: true,
-                  ),
-                ],
-              ),
-            );
-
-            String? lastGroupName;
-            for (var task in displayTasks) {
-              final groupName = (task['_resolvedGroupName'] ?? '')
-                  .toString()
-                  .trim();
-              final isNewGroup = groupName != lastGroupName;
-              if (isNewGroup && (groupMap.isNotEmpty || groupName.isNotEmpty)) {
-                lastGroupName = groupName;
-                final groupItemsCount = displayTasks
-                    .where(
-                      (t) =>
-                          (t['_resolvedGroupName'] ?? '').toString().trim() ==
-                          groupName,
-                    )
-                    .length;
-                final displayName = groupName.isNotEmpty
-                    ? groupName
-                    : "Other Items";
-                tableRows.add(
-                  pw.TableRow(
-                    decoration: const pw.BoxDecoration(
-                      color: PdfColor.fromInt(0xFFF1F5F9),
-                    ),
-                    children: [
-                      pw.Padding(
-                        padding: const pw.EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 6,
-                        ),
-                        child: pw.Text(
-                          displayName,
-                          style: pw.TextStyle(
-                            fontSize: 9,
-                            fontWeight: pw.FontWeight.bold,
-                            color: PdfColor.fromInt(0xFF334155),
-                          ),
-                        ),
-                      ),
-                      pw.Text(""),
-                      pw.Text(""),
-                      if (hasVat) pw.Text(""),
-                      pw.Padding(
-                        padding: const pw.EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 6,
-                        ),
-                        child: pw.Align(
-                          alignment: pw.Alignment.centerRight,
-                          child: pw.Text(
-                            "$groupItemsCount line item${groupItemsCount == 1 ? '' : 's'}",
-                            style: const pw.TextStyle(
-                              fontSize: 8,
-                              color: PdfColors.grey600,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }
-
-              final qty = _asDouble(
-                task['quantity'] ?? task['qty'],
-                fallback: 1.0,
-              );
-              final price = _asDouble(task['price']);
-              final lineTotal = qty * price;
-              final taskRate = _asDouble(task['vatRate']);
-              final name = (task['name'] ?? task['title'] ?? 'Item').toString();
-              final category = (task['category'] ?? '').toString().trim();
-              final description = (task['description'] ?? '').toString().trim();
-
-              tableRows.add(
-                pw.TableRow(
-                  decoration: const pw.BoxDecoration(
-                    border: pw.Border(
-                      bottom: pw.BorderSide(
-                        color: PdfColors.grey200,
-                        width: 0.5,
-                      ),
-                    ),
-                  ),
-                  children: [
-                    pw.Padding(
-                      padding: const pw.EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 8,
-                      ),
-                      child: pw.Column(
-                        crossAxisAlignment: pw.CrossAxisAlignment.start,
-                        children: [
-                          pw.Text(
-                            name,
-                            style: pw.TextStyle(
-                              fontSize: 9.5,
-                              fontWeight: pw.FontWeight.bold,
-                              color: textDark,
-                            ),
-                          ),
-                          if (category.isNotEmpty) ...[
-                            pw.SizedBox(height: 3),
-                            pw.Container(
-                              padding: const pw.EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              decoration: pw.BoxDecoration(
-                                color: purpleBg,
-                                borderRadius: const pw.BorderRadius.all(
-                                  pw.Radius.circular(4),
-                                ),
-                                border: pw.Border.all(
-                                  color: PdfColor.fromInt(0xFFE9D5FF),
-                                  width: 0.5,
-                                ),
-                              ),
-                              child: pw.Text(
-                                category,
-                                style: pw.TextStyle(
-                                  fontSize: 7.5,
-                                  fontWeight: pw.FontWeight.bold,
-                                  color: purpleText,
-                                ),
-                              ),
-                            ),
-                          ],
-                          if (description.isNotEmpty) ...[
-                            pw.SizedBox(height: 3),
-                            pw.Text(
-                              description,
-                              style: const pw.TextStyle(
-                                fontSize: 8,
-                                color: PdfColors.grey600,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    pw.Padding(
-                      padding: const pw.EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 8,
-                      ),
-                      child: pw.Align(
-                        alignment: pw.Alignment.center,
-                        child: pw.Text(
-                          qty % 1 == 0
-                              ? qty.toInt().toString()
-                              : qty.toString(),
-                          style: const pw.TextStyle(fontSize: 9),
-                        ),
-                      ),
-                    ),
-                    pw.Padding(
-                      padding: const pw.EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 8,
-                      ),
-                      child: pw.Align(
-                        alignment: pw.Alignment.centerRight,
-                        child: pw.Text(
-                          "£${price.toStringAsFixed(2)}",
-                          style: const pw.TextStyle(fontSize: 9),
-                        ),
-                      ),
-                    ),
-                    if (hasVat)
-                      pw.Padding(
-                        padding: const pw.EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 8,
-                        ),
-                        child: pw.Align(
-                          alignment: pw.Alignment.centerRight,
-                          child: pw.Text(
-                            "${taskRate.toStringAsFixed(0)}%",
-                            style: const pw.TextStyle(fontSize: 9),
-                          ),
-                        ),
-                      ),
-                    pw.Padding(
-                      padding: const pw.EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 8,
-                      ),
-                      child: pw.Align(
-                        alignment: pw.Alignment.centerRight,
-                        child: pw.Text(
-                          "£${lineTotal.toStringAsFixed(2)}",
-                          style: pw.TextStyle(
-                            fontSize: 9.5,
-                            fontWeight: pw.FontWeight.bold,
-                            color: textDark,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }
-
-            return [
-              // Quote For Container
-              pw.Container(
-                width: double.infinity,
-                padding: const pw.EdgeInsets.all(12),
-                decoration: pw.BoxDecoration(
-                  color: PdfColors.grey50,
-                  borderRadius: const pw.BorderRadius.all(
-                    pw.Radius.circular(8),
-                  ),
-                  border: pw.Border.all(color: borderGrey, width: 0.5),
-                ),
-                child: pw.Row(
-                  crossAxisAlignment: pw.CrossAxisAlignment.start,
-                  children: [
-                    pw.Expanded(
-                      child: pw.Column(
-                        crossAxisAlignment: pw.CrossAxisAlignment.start,
-                        children: [
-                          pw.Text(
-                            "Quote For:",
-                            style: pw.TextStyle(
-                              fontSize: 9,
-                              fontWeight: pw.FontWeight.bold,
-                              color: textGrey,
-                            ),
-                          ),
-                          pw.SizedBox(height: 4),
-                          pw.Text(
-                            customerName,
-                            style: pw.TextStyle(
-                              fontSize: 11,
-                              fontWeight: pw.FontWeight.bold,
-                              color: textDark,
-                            ),
-                          ),
-                          if (customerAddress.isNotEmpty) ...[
-                            pw.SizedBox(height: 2),
-                            pw.Text(
-                              customerAddress,
-                              style: pw.TextStyle(
-                                fontSize: 8.5,
-                                color: textGrey,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    if (customerPhone.isNotEmpty ||
-                        customerEmail.isNotEmpty ||
-                        isCustomerVatExempt)
-                      pw.Column(
-                        crossAxisAlignment: pw.CrossAxisAlignment.end,
-                        children: [
-                          if (customerPhone.isNotEmpty)
-                            pw.Text(
-                              "Tel: $customerPhone",
-                              style: pw.TextStyle(
-                                fontSize: 8.5,
-                                color: textGrey,
-                              ),
-                            ),
-                          if (customerEmail.isNotEmpty)
-                            pw.Text(
-                              customerEmail,
-                              style: pw.TextStyle(
-                                fontSize: 8.5,
-                                color: textGrey,
-                              ),
-                            ),
-                          if (isCustomerVatExempt) ...[
-                            pw.SizedBox(height: 4),
-                            pw.Container(
-                              padding: const pw.EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              decoration: const pw.BoxDecoration(
-                                color: PdfColors.green50,
-                                borderRadius: pw.BorderRadius.all(
-                                  pw.Radius.circular(4),
-                                ),
-                              ),
-                              child: pw.Text(
-                                "VAT Exempt Customer",
-                                style: pw.TextStyle(
-                                  fontSize: 7.5,
-                                  fontWeight: pw.FontWeight.bold,
-                                  color: PdfColors.green800,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                  ],
-                ),
-              ),
-
-              if (job.scheduledAt != null && !job.noDateRequired) ...[
-                pw.SizedBox(height: 12),
-                pw.Container(
-                  padding: const pw.EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  decoration: pw.BoxDecoration(
-                    color: PdfColors.white,
-                    borderRadius: const pw.BorderRadius.all(
-                      pw.Radius.circular(8),
-                    ),
-                    border: pw.Border.all(color: borderGrey, width: 0.5),
-                  ),
-                  child: pw.Row(
-                    children: [
-                      pw.Text(
-                        "Proposed Date: ",
-                        style: pw.TextStyle(fontSize: 9, color: textGrey),
-                      ),
-                      pw.Text(
-                        DateFormat(
-                          'EEEE, d MMMM yyyy',
-                        ).format(job.scheduledAt!),
-                        style: pw.TextStyle(
-                          fontSize: 9,
-                          fontWeight: pw.FontWeight.bold,
-                          color: textDark,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-
-              pw.SizedBox(height: 16),
-
-              // Table
-              pw.Table(
-                columnWidths: hasVat
-                    ? const {
-                        0: pw.FlexColumnWidth(5),
-                        1: pw.FlexColumnWidth(1.2),
-                        2: pw.FlexColumnWidth(2),
-                        3: pw.FlexColumnWidth(1.8),
-                        4: pw.FlexColumnWidth(2),
-                      }
-                    : const {
-                        0: pw.FlexColumnWidth(6),
-                        1: pw.FlexColumnWidth(1.5),
-                        2: pw.FlexColumnWidth(2.5),
-                        3: pw.FlexColumnWidth(2.5),
-                      },
-                children: tableRows,
-              ),
-
-              pw.SizedBox(height: 16),
-
-              // Totals Box
-              pw.Row(
-                mainAxisAlignment: pw.MainAxisAlignment.end,
-                children: [
-                  pw.Container(
-                    width: 250,
-                    padding: const pw.EdgeInsets.all(12),
-                    decoration: pw.BoxDecoration(
-                      color: PdfColors.white,
-                      borderRadius: const pw.BorderRadius.all(
-                        pw.Radius.circular(8),
-                      ),
-                      border: pw.Border.all(color: borderGrey, width: 0.5),
-                    ),
-                    child: pw.Column(
-                      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-                      children: [
-                        _pdfSummaryRow(
-                          hasVat ? "Subtotal (ex VAT):" : "Subtotal:",
-                          "£${subtotalNet.toStringAsFixed(2)}",
-                        ),
-                        if (discountAmount > 0) ...[
-                          pw.SizedBox(height: 4),
-                          _pdfSummaryRow(
-                            "Overall Discount:",
-                            "-£${discountAmount.toStringAsFixed(2)}",
-                            isDiscount: true,
-                          ),
-                        ],
-                        if (hasVat) ...[
-                          pw.SizedBox(height: 4),
-                          _pdfSummaryRow(
-                            "VAT (${vatData['rateLabel'] ?? '20%'}):",
-                            "£${vatAmount.toStringAsFixed(2)}",
-                          ),
-                        ],
-                        pw.Divider(color: PdfColors.grey200, height: 12),
-                        _pdfSummaryRow(
-                          hasVat ? "Total (inc VAT):" : "Total:",
-                          "£${totalValue.toStringAsFixed(2)}",
-                          isTotal: true,
-                        ),
-                        if (depositAmount > 0) ...[
-                          pw.Divider(color: PdfColors.grey200, height: 12),
-                          _pdfSummaryRow(
-                            "Deposit Required ($depositPct%):",
-                            "£${depositAmount.toStringAsFixed(2)}",
-                          ),
-                          pw.SizedBox(height: 4),
-                          _pdfSummaryRow(
-                            "Remaining Balance:",
-                            "£${remainingAmount.toStringAsFixed(2)}",
-                          ),
-                        ],
-                        if (hasVat && vatSnapshotNumber.isNotEmpty) ...[
-                          pw.SizedBox(height: 8),
-                          pw.Text(
-                            "VAT Registration No: $vatSnapshotNumber",
-                            style: const pw.TextStyle(
-                              fontSize: 8,
-                              color: PdfColors.grey600,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-
-              // Terms & Conditions
-              pw.SizedBox(height: 20),
-              pw.Divider(thickness: 0.5, color: PdfColors.grey300),
-              pw.SizedBox(height: 8),
-              pw.Text(
-                "Terms & Conditions",
-                style: pw.TextStyle(
-                  fontSize: 10,
-                  fontWeight: pw.FontWeight.bold,
-                  color: textDark,
-                ),
-              ),
-              pw.SizedBox(height: 6),
-              pw.Text(
-                termsText,
-                style: const pw.TextStyle(
-                  fontSize: 7.5,
-                  color: PdfColors.grey700,
-                  lineSpacing: 1.4,
-                ),
-              ),
-            ];
-          },
-        ),
-      );
-
-      final bytes = await pdf.save();
-
-      final customerNameSafe = customerName
+      final customerName = (customerData['fullName'] ??
+              customerData['name'] ??
+              job.customerName ??
+              '')
+          .toString()
           .replaceAll(RegExp(r'[^a-zA-Z0-9\-\s]'), '')
           .trim()
           .replaceAll(RegExp(r'\s+'), '_');
-
       final fileName =
-          "quote_${customerNameSafe.isEmpty ? 'customer' : customerNameSafe}.pdf";
+          'quote_${customerName.isEmpty ? 'customer' : customerName}.pdf';
 
       final output = await getTemporaryDirectory();
-      final file = File("${output.path}/$fileName");
+      final file = File('${output.path}/$fileName');
       await file.writeAsBytes(bytes, flush: true);
 
       isDownloadingQuote.value = false;
@@ -6529,7 +5210,7 @@ class JobDetailsController extends GetxController {
       debugPrint("Quote PDF error: $e");
       AppSnackbar().show(
         title: 'Error',
-        message: 'Failed to generate quote PDF: $e',
+        message: 'Failed to generate quote PDF: ${backendErrorMessage(e)}',
         type: SnackType.error,
       );
     } finally {
@@ -6537,34 +5218,7 @@ class JobDetailsController extends GetxController {
     }
   }
 
-  // ══════════════════════════════════════════════════
-  // PDF HELPERS & UNICODE FONT LOADER
-  // ══════════════════════════════════════════════════
-
   static pw.ThemeData? _cachedPdfTheme;
-
-  static String _cleanPdfText(dynamic text) {
-    if (text == null) return '';
-    return text
-        .toString()
-        .replaceAll('\u2019', "'")
-        .replaceAll('\u2018', "'")
-        .replaceAll('\u201C', '"')
-        .replaceAll('\u201D', '"')
-        .replaceAll('\u2013', '-')
-        .replaceAll('\u2014', '-')
-        .replaceAll('\u2026', '...')
-        .replaceAll('\u2022', '-')
-        .replaceAll('\u00A0', ' ')
-        .replaceAll('‘', "'")
-        .replaceAll('’', "'")
-        .replaceAll('“', '"')
-        .replaceAll('”', '"')
-        .replaceAll('–', '-')
-        .replaceAll('—', '-')
-        .replaceAll('…', '...')
-        .replaceAll('•', '-');
-  }
 
   Future<pw.ThemeData> _getPdfTheme() async {
     if (_cachedPdfTheme != null) return _cachedPdfTheme!;
@@ -6590,88 +5244,6 @@ class JobDetailsController extends GetxController {
       }
     } catch (_) {}
     return null;
-  }
-
-  pw.Widget _pdfInfoRow(String label, String value) {
-    return pw.Padding(
-      padding: const pw.EdgeInsets.symmetric(vertical: 1),
-      child: pw.Row(
-        mainAxisSize: pw.MainAxisSize.min,
-        children: [
-          pw.Text(
-            _cleanPdfText(label),
-            style: const pw.TextStyle(fontSize: 8.5, color: PdfColors.grey700),
-          ),
-          pw.SizedBox(width: 6),
-          pw.Text(
-            _cleanPdfText(value),
-            style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold),
-          ),
-        ],
-      ),
-    );
-  }
-
-  pw.Widget _pdfSummaryRow(
-    String label,
-    String value, {
-    bool isTotal = false,
-    bool isDiscount = false,
-  }) {
-    return pw.Padding(
-      padding: pw.EdgeInsets.symmetric(vertical: isTotal ? 4 : 2),
-      child: pw.Row(
-        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-        children: [
-          pw.Text(
-            _cleanPdfText(label),
-            style: pw.TextStyle(
-              fontSize: isTotal ? 11 : 9,
-              fontWeight: isTotal ? pw.FontWeight.bold : pw.FontWeight.normal,
-              color: isDiscount ? PdfColors.red700 : PdfColors.grey700,
-            ),
-          ),
-          pw.Text(
-            _cleanPdfText(value),
-            style: pw.TextStyle(
-              fontSize: isTotal ? 13 : 9,
-              fontWeight: pw.FontWeight.bold,
-              color: isDiscount
-                  ? PdfColors.red700
-                  : isTotal
-                  ? PdfColor.fromInt(0xFF2563EB)
-                  : PdfColor.fromInt(0xFF0F172A),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  pw.Widget _buildTableCell(
-    String text, {
-    bool isHeader = false,
-    bool isBold = false,
-    bool isLast = false,
-    pw.TextAlign textAlign = pw.TextAlign.left,
-    PdfColor? textColor,
-  }) {
-    return pw.Padding(
-      padding: const pw.EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-      child: pw.Text(
-        _cleanPdfText(text),
-        textAlign: isLast ? pw.TextAlign.right : textAlign,
-        style: pw.TextStyle(
-          fontSize: isHeader ? 9 : 9.5,
-          fontWeight: (isHeader || isBold)
-              ? pw.FontWeight.bold
-              : pw.FontWeight.normal,
-          color:
-              textColor ??
-              (isHeader ? PdfColors.white : PdfColor.fromInt(0xFF0F172A)),
-        ),
-      ),
-    );
   }
 
   // --- Schedule Job Logic ---
@@ -6735,9 +5307,12 @@ class JobDetailsController extends GetxController {
       final bool alreadySent =
           job.bookingConfirmationSent || job.bookingConfirmationSentAt != null;
 
-      if (!noDate &&
-          targetScheduledAt != null &&
-          isPastScheduledDate(targetScheduledAt) &&
+      final bool isPast =
+          !noDate && isPastScheduledDate(targetScheduledAt);
+
+      if (isPast &&
+          !alreadySent &&
+          !job.skipConfirmation &&
           hasEligibleBookingConfirmation()) {
         final theme = ThemeConfig(context);
         final bool? shouldSkip = await showDialog<bool>(
@@ -6750,11 +5325,9 @@ class JobDetailsController extends GetxController {
           return;
         }
         skipConfirmation = shouldSkip;
-      } else if (alreadySent) {
-        // Prevent duplicate sends when re-scheduling an already confirmed job
-        skipConfirmation = true;
       } else {
-        skipConfirmation = false;
+        // Prevent duplicate sends, and remember an earlier "skip".
+        skipConfirmation = alreadySent || (isPast && job.skipConfirmation);
       }
 
       // Step 3: Recurring Confirm
@@ -7906,7 +6479,8 @@ class JobDetailsController extends GetxController {
         schedAt = DateTime(date.year, date.month, date.day);
       }
       updates['siteVisitDate'] = Timestamp.fromDate(schedAt);
-      updates['scheduledAt'] = Timestamp.fromDate(schedAt);
+      // Web keeps site visit cards free of scheduledAt; clear older values.
+      updates['scheduledAt'] = null;
     }
     if (time != null) {
       updates['scheduledTime'] = time;

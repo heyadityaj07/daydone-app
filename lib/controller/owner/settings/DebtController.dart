@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:day_done/model/money.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:day_done/configure/api_config.dart';
@@ -152,7 +153,7 @@ class DebtController extends GetxController {
       final data = doc.data() as Map<String, dynamic>;
       final double remaining = _toDouble(data['remainingAmount']);
 
-      if (remaining <= 0) continue;
+      if (!isOutstanding(remaining)) continue;
 
       final String customerId = data['customerId'] ?? 'unknown';
       final customer = customersData[customerId];
@@ -365,15 +366,19 @@ class DebtController extends GetxController {
     };
   }
 
+  bool _isSendingReminder = false;
+
   Future<void> sendReminder({
     required DebtModel customer,
     required InvoiceModel invoice,
   }) async {
+    if (_isSendingReminder) return;
+    _isSendingReminder = true;
     try {
       final String? tenantId = AppPreferences.getTenantId();
       if (tenantId == null) throw Exception("Session expired");
 
-      if (invoice.remainingAmount <= 0) {
+      if (!isOutstanding(invoice.remainingAmount)) {
         AppSnackbar().show(
           title: "No Amount Due",
           message: "No outstanding amount to request payment for",
@@ -521,8 +526,13 @@ class DebtController extends GetxController {
         }
       }
 
+      // The reminder SMS lists the ways this job can be paid.
+      final jobSnap = await _db.collection('jobs').doc(invoice.jobId).get();
+
       final reminderData = {
         'tenantId': tenantId,
+        'allowedPaymentMethods':
+            jobSnap.data()?['allowedPaymentMethods'] ?? [],
         'jobId': invoice.jobId,
         'customerId': customer.customerId,
         'customerName': customer.name,
@@ -538,12 +548,19 @@ class DebtController extends GetxController {
       final List<Future<http.Response>> requests = [];
       final List<String> sentMethods = [];
 
+      // The reminder functions only accept a signed-in owner or manager.
+      final idToken = await FirebaseAuth.instance.currentUser?.getIdToken();
+      final reminderHeaders = <String, String>{
+        'Content-Type': 'application/json',
+        if (idToken != null) 'Authorization': 'Bearer $idToken',
+      };
+
       if (willSendEmail) {
         sentMethods.add("Email");
         requests.add(
           http.post(
             Uri.parse(ApiConfig.sendPaymentReminderEmailUrl),
-            headers: {'Content-Type': 'application/json'},
+            headers: reminderHeaders,
             body: jsonEncode({'data': reminderData}),
           ),
         );
@@ -554,7 +571,7 @@ class DebtController extends GetxController {
         requests.add(
           http.post(
             Uri.parse(ApiConfig.sendPaymentReminderSMSUrl),
-            headers: {'Content-Type': 'application/json'},
+            headers: reminderHeaders,
             body: jsonEncode({'data': reminderData}),
           ),
         );
@@ -562,12 +579,14 @@ class DebtController extends GetxController {
 
       final responses = await Future.wait(requests);
       bool anySuccess = false;
+      final List<String> succeeded = [];
       int remainingCredits = -1;
       List<String> errorMessages = [];
 
       for (var i = 0; i < responses.length; i++) {
         if (responses[i].statusCode == 200) {
           anySuccess = true;
+          succeeded.add(sentMethods[i]);
           final data = jsonDecode(responses[i].body);
           if (data['result']?['remainingCredits'] != null) {
             remainingCredits = data['result']['remainingCredits'];
@@ -594,15 +613,17 @@ class DebtController extends GetxController {
       }
 
       if (anySuccess) {
-        String successMsg = "Reminder sent via ${sentMethods.join(' & ')}!";
+        String successMsg = "Reminder sent via ${succeeded.join(' & ')}!";
         if (remainingCredits >= 0) {
           successMsg += " ($remainingCredits credits left)";
         }
 
         AppSnackbar().show(
-          title: "Success",
-          message: successMsg,
-          type: SnackType.success,
+          title: errorMessages.isEmpty ? "Success" : "Partly Sent",
+          message: errorMessages.isEmpty
+              ? successMsg
+              : "$successMsg ${errorMessages.join(' | ')}",
+          type: errorMessages.isEmpty ? SnackType.success : SnackType.warning,
         );
         _fetchTenantInfo(tenantId);
       } else {
@@ -618,6 +639,8 @@ class DebtController extends GetxController {
         message: "Failed to send reminder: $e",
         type: SnackType.error,
       );
+    } finally {
+      _isSendingReminder = false;
     }
   }
 

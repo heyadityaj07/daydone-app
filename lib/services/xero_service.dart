@@ -1,4 +1,7 @@
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:day_done/model/xero_sync_report.dart';
+
+export 'package:day_done/model/xero_sync_report.dart';
 
 class XeroAccount {
   final String code;
@@ -67,33 +70,82 @@ class XeroPaymentAccountsResult {
   }
 }
 
-class XeroSyncResult {
-  final bool success;
-  final String? invoiceId;
-  final String? customerId;
-  final String? status;
-  final String? reason;
-  final String? message;
-
-  XeroSyncResult({
-    required this.success,
-    this.invoiceId,
-    this.customerId,
-    this.status,
-    this.reason,
-    this.message,
-  });
-
-  factory XeroSyncResult.fromMap(Map<String, dynamic> map) {
-    return XeroSyncResult(
-      success: map['success'] == true,
-      invoiceId: map['invoiceId']?.toString(),
-      customerId: map['customerId']?.toString(),
-      status: map['status']?.toString(),
-      reason: map['reason']?.toString(),
-      message: map['message']?.toString(),
-    );
+/// The account in Xero matching the saved payment account, or null when it is
+/// no longer there.
+XeroAccount? findXeroAccount(
+  List<XeroAccount> accounts, {
+  required String savedId,
+  required String savedCode,
+}) {
+  // The backend posts to the saved id when there is one, so it wins over a code.
+  for (final account in accounts) {
+    if (savedId.isNotEmpty && account.accountId == savedId) return account;
   }
+  for (final account in accounts) {
+    if (savedCode.isNotEmpty &&
+        (account.code == savedCode || account.accountId == savedCode)) {
+      return account;
+    }
+  }
+  return null;
+}
+
+/// The value a fee (expense) account is saved and selected by.
+String xeroExpenseKey(XeroAccount account) =>
+    account.code.isNotEmpty ? account.code : account.accountId;
+
+/// The saved fee account if Xero still offers it, the only one on offer
+/// otherwise, or null.
+String? resolveXeroExpenseCode(List<XeroAccount> accounts, String savedCode) {
+  if (accounts.any((a) => xeroExpenseKey(a) == savedCode)) return savedCode;
+  return accounts.length == 1 ? xeroExpenseKey(accounts.first) : null;
+}
+
+/// Why the account choices cannot be saved yet, or null. Follows the web's
+/// accounting settings dialog.
+String? xeroAccountSelectionError({
+  required List<XeroAccount> paymentAccounts,
+  required bool hasPaymentAccount,
+  required bool feesEnabled,
+  required List<XeroAccount> expenseAccounts,
+  required String? expenseCode,
+}) {
+  if (paymentAccounts.isNotEmpty && !hasPaymentAccount) {
+    return 'Choose a Xero payment account before saving.';
+  }
+  if (feesEnabled && expenseAccounts.isNotEmpty && (expenseCode ?? '').isEmpty) {
+    return 'Choose a Stripe fee expense account before saving.';
+  }
+  return null;
+}
+
+/// Where the backend sends the owner after Xero sign-in: the app-link site of
+/// the Firebase project the app is talking to, so staging and production never
+/// cross. Null for any other project, which leaves the backend's own default.
+String? xeroReturnUrl(String projectId) => switch (projectId) {
+      'daydone-testing' => 'https://daydone-testing.web.app',
+      'daydone-83ae0' => 'https://daydone-83ae0.web.app',
+      _ => null,
+    };
+
+/// What to tell the owner when the Xero connect flow returns an error, or null
+/// when [params] is not such a return. Follows the web's profile page.
+String? accountingRedirectError(Map<String, String> params) {
+  if (params['accounting'] != 'error') return null;
+  if (params['code'] == 'xero_org_already_connected') {
+    return 'This Xero organisation is already connected to another DayDone account. '
+        'Each Xero organisation can only be connected to one DayDone account. '
+        'If you believe this is a mistake, please contact DayDone support.';
+  }
+  final provider = switch (params['provider']) {
+    'quickbooks' => 'QuickBooks',
+    'xero' => 'Xero',
+    _ => 'accounting software',
+  };
+  final message = params['message'];
+  return message == null || message.isEmpty
+      ? 'Failed to connect $provider'
+      : 'Failed to connect $provider: $message';
 }
 
 class XeroCallFailure implements Exception {

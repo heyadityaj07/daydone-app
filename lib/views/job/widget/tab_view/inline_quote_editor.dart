@@ -1857,11 +1857,7 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
                         side: BorderSide(color: theme.MstrokeColor),
                       ),
                       onSelected: (value) {
-                        if (value == 'manage_line_item_templates') {
-                          Get.toNamed(Routes.manageTaskTemplates);
-                        } else if (value == 'manage_quote_templates') {
-                          Get.toNamed(Routes.manageQuoteTemplates);
-                        } else if (value == 'mandatory') {
+                        if (value == 'mandatory') {
                           bool allMandatory = _tasks.every(
                             (t) => t.isMandatory,
                           );
@@ -1945,49 +1941,6 @@ class _InlineQuoteEditorState extends State<InlineQuoteEditor> {
                       },
                       itemBuilder: (BuildContext context) =>
                           <PopupMenuEntry<String>>[
-                            PopupMenuItem<String>(
-                              value: 'manage_line_item_templates',
-                              child: Row(
-                                children: [
-                                  const Icon(
-                                    Icons.description_outlined,
-                                    size: 15,
-                                    color: Color(0xFF16A34A),
-                                  ),
-                                  8.width,
-                                  Text(
-                                    'Manage Line Item Templates',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: theme.MprimaryText,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            PopupMenuItem<String>(
-                              value: 'manage_quote_templates',
-                              child: Row(
-                                children: [
-                                  const Icon(
-                                    Icons.view_quilt_outlined,
-                                    size: 15,
-                                    color: Color(0xFF9333EA),
-                                  ),
-                                  8.width,
-                                  Text(
-                                    'Manage Quote Templates',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: theme.MprimaryText,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const PopupMenuDivider(),
                             PopupMenuItem<String>(
                               value: 'mandatory',
                               child: Row(

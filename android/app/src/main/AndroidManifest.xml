@@ -50,6 +50,8 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="daydone-83ae0.web.app" />
+                <!-- Staging builds return here after connecting Xero -->
+                <data android:scheme="https" android:host="daydone-testing.web.app" />
             </intent-filter>
         </activity>
 

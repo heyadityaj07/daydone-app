@@ -152,32 +152,17 @@ class _CustomerDetailsDialogState extends State<CustomerDetailsDialog> {
       }
     }
 
+    // Same query as the web, and as the maintenance page this tab links to.
     try {
-      var snap = await FirebaseFirestore.instance
-          .collection('customerMaintenanceConfigurations')
+      final snap = await FirebaseFirestore.instance
+          .collection('maintenanceConfigurations')
           .where('customerId', isEqualTo: widget.customer.id)
           .get();
 
-      if (snap.docs.isEmpty) {
-        snap = await FirebaseFirestore.instance
-            .collection('maintenanceConfigurations')
-            .where('customerId', isEqualTo: widget.customer.id)
-            .get();
-      }
-
       count = snap.docs.length;
       active = snap.docs.where((d) => d.data()['enabled'] == true).length;
-    } catch (_) {
-      try {
-        final snap = await FirebaseFirestore.instance
-            .collection('maintenanceReminders')
-            .where('customerId', isEqualTo: widget.customer.id)
-            .get();
-        count = snap.docs.length;
-        active = snap.docs
-            .where((d) => d.data()['status'] != 'archived')
-            .length;
-      } catch (_) {}
+    } catch (e) {
+      debugPrint('Error fetching maintenance summary: $e');
     }
 
     return {'count': count, 'active': active, 'booking': booking};

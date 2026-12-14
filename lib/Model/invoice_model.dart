@@ -73,6 +73,8 @@ class InvoiceAccountingSync {
   final DateTime? nextAttemptAt;
   final String? claimId;
   final DateTime? claimedAt;
+  final String? lastKnownXeroInvoiceId;
+  final String? lastKnownXeroOrganisationId;
 
   InvoiceAccountingSync({
     this.provider,
@@ -94,6 +96,8 @@ class InvoiceAccountingSync {
     this.nextAttemptAt,
     this.claimId,
     this.claimedAt,
+    this.lastKnownXeroInvoiceId,
+    this.lastKnownXeroOrganisationId,
   });
 
   factory InvoiceAccountingSync.fromMap(Map<String, dynamic> map) {
@@ -125,6 +129,8 @@ class InvoiceAccountingSync {
       nextAttemptAt: parseDate(map['nextAttemptAt']),
       claimId: map['claimId']?.toString(),
       claimedAt: parseDate(map['claimedAt']),
+      lastKnownXeroInvoiceId: map['lastKnownXeroInvoiceId']?.toString(),
+      lastKnownXeroOrganisationId: map['lastKnownXeroOrganisationId']?.toString(),
     );
   }
 
@@ -168,6 +174,14 @@ class InvoiceDocumentModel {
   final InvoiceFinancials? financials;
   final InvoiceAccountingSync? accountingSync;
 
+  /// A deposit revenue-attribution record (`type: 'deposit'`, no
+  /// `invoiceType`). It shares the collection but is never an invoice.
+  final bool isRevenueStub;
+
+  /// False for older documents that never stored `invoiceType`, which then
+  /// reads as 'full'.
+  final bool hasStoredType;
+
   InvoiceDocumentModel({
     required this.id,
     this.tenantId,
@@ -183,6 +197,8 @@ class InvoiceDocumentModel {
     this.tracking,
     this.financials,
     this.accountingSync,
+    this.isRevenueStub = false,
+    this.hasStoredType = true,
   });
 
   factory InvoiceDocumentModel.fromFirestore(DocumentSnapshot doc) {
@@ -202,6 +218,8 @@ class InvoiceDocumentModel {
       tenantId: data['tenantId']?.toString(),
       jobId: data['jobId']?.toString(),
       customerId: data['customerId']?.toString(),
+      isRevenueStub: data['type'] == 'deposit' && data['invoiceType'] == null,
+      hasStoredType: data['invoiceType'] != null,
       invoiceType: data['invoiceType']?.toString() ?? 'full',
       invoiceNumber: data['invoiceNumber']?.toString() ?? '',
       issuedAt: parseDate(data['issuedAt']),

@@ -5,6 +5,7 @@ import 'package:day_done/configure/custom_snackbar.dart';
 import 'package:day_done/configure/theme_helper.dart';
 import 'package:day_done/controller/owner/job/job_details_controller.dart';
 import 'package:day_done/extenstion/size_box.dart';
+import 'package:day_done/model/xero_sync_state.dart';
 import 'package:day_done/routes/routes.dart';
 import 'package:dotted_border/dotted_border.dart';
 import 'package:flutter/material.dart';
@@ -905,7 +906,9 @@ class PaymentTabView extends StatelessWidget {
             final providerMeta = record['providerMetadata'] is Map
                 ? Map<String, dynamic>.from(record['providerMetadata'])
                 : null;
-            final xeroSyncStatus = providerMeta?['xeroSyncStatus']?.toString();
+            final xeroBadge = xeroPaymentSyncBadge(
+              providerMeta?['xeroSyncStatus']?.toString(),
+            );
 
             DateTime? date;
             if (record['createdAt'] is Timestamp) {
@@ -932,7 +935,11 @@ class PaymentTabView extends StatelessWidget {
                         .format(verifiedDate ?? date!)
                     : null;
 
-            final bool canResendReceipt = (status == 'verified' || status == 'succeeded') && receiptNumber.isNotEmpty;
+            // The backend finds the payment by its real receipt number, which
+            // it writes once the receipt has been sent.
+            final bool canResendReceipt =
+                (status == 'verified' || status == 'succeeded') &&
+                (record['receiptNumber']?.toString().isNotEmpty ?? false);
 
             return Container(
               margin: const EdgeInsets.only(bottom: 12),
@@ -1040,8 +1047,7 @@ class PaymentTabView extends StatelessWidget {
                               c.getStatusLabel(status),
                               c.getPaymentStatusColor(status),
                             ),
-                            if (xeroSyncStatus != null &&
-                                xeroSyncStatus.isNotEmpty) ...[
+                            if (xeroBadge != null) ...[
                               4.height,
                               Container(
                                 padding: const EdgeInsets.symmetric(
@@ -1049,20 +1055,10 @@ class PaymentTabView extends StatelessWidget {
                                   vertical: 2,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: (xeroSyncStatus == 'synced'
-                                          ? Colors.green
-                                          : (xeroSyncStatus == 'failed'
-                                              ? Colors.red
-                                              : Colors.blue))
-                                      .withValues(alpha: 0.1),
+                                  color: xeroBadge.color.withValues(alpha: 0.1),
                                   borderRadius: BorderRadius.circular(6),
                                   border: Border.all(
-                                    color: (xeroSyncStatus == 'synced'
-                                            ? Colors.green
-                                            : (xeroSyncStatus == 'failed'
-                                                ? Colors.red
-                                                : Colors.blue))
-                                        .withValues(alpha: 0.3),
+                                    color: xeroBadge.color.withValues(alpha: 0.3),
                                     width: 0.8,
                                   ),
                                 ),
@@ -1070,33 +1066,17 @@ class PaymentTabView extends StatelessWidget {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Icon(
-                                      xeroSyncStatus == 'synced'
-                                          ? Icons.check_circle_outline
-                                          : (xeroSyncStatus == 'failed'
-                                              ? Icons.error_outline
-                                              : Icons.sync),
+                                      xeroBadge.icon,
                                       size: 10,
-                                      color: xeroSyncStatus == 'synced'
-                                          ? Colors.green
-                                          : (xeroSyncStatus == 'failed'
-                                              ? Colors.red
-                                              : Colors.blue),
+                                      color: xeroBadge.color,
                                     ),
                                     4.width,
                                     Text(
-                                      xeroSyncStatus == 'synced'
-                                          ? 'Xero Synced'
-                                          : (xeroSyncStatus == 'failed'
-                                              ? 'Xero Failed'
-                                              : 'Xero Syncing'),
+                                      xeroBadge.label,
                                       style: TextStyle(
                                         fontSize: 10,
                                         fontWeight: FontWeight.w600,
-                                        color: xeroSyncStatus == 'synced'
-                                            ? Colors.green
-                                            : (xeroSyncStatus == 'failed'
-                                                ? Colors.red
-                                                : Colors.blue),
+                                        color: xeroBadge.color,
                                       ),
                                     ),
                                   ],

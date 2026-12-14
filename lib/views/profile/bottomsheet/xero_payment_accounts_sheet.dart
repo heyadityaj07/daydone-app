@@ -61,21 +61,12 @@ class _XeroPaymentAccountsSheetState extends State<XeroPaymentAccountsSheet> {
             _profileController.accountingPaymentAccountCode.value;
         final savedId = _profileController.accountingPaymentAccountId.value;
 
-        XeroAccount? matched;
-        if (savedCode.isNotEmpty) {
-          matched = _paymentAccounts.firstWhereOrNull(
-            (a) =>
-                (a.code.isNotEmpty && a.code == savedCode) ||
-                a.accountId == savedCode,
-          );
-        }
-        if (matched == null && savedId.isNotEmpty) {
-          matched =
-              _paymentAccounts.firstWhereOrNull((a) => a.accountId == savedId);
-        }
-        if (matched == null && _paymentAccounts.length == 1) {
-          matched = _paymentAccounts.first;
-        }
+        final matched = findXeroAccount(
+              _paymentAccounts,
+              savedId: savedId,
+              savedCode: savedCode,
+            ) ??
+            (_paymentAccounts.length == 1 ? _paymentAccounts.first : null);
 
         _selectedPaymentAccountId = matched != null
             ? (matched.accountId.isNotEmpty
@@ -83,16 +74,12 @@ class _XeroPaymentAccountsSheetState extends State<XeroPaymentAccountsSheet> {
                 : (matched.code.isNotEmpty ? matched.code : matched.name))
             : null;
 
-        _selectedExpenseCode = res.selectedExpenseAccountCode ??
-            _profileController.accountingExpenseAccountCode.value;
-        if (_selectedExpenseCode != null && _selectedExpenseCode!.isEmpty) {
-          _selectedExpenseCode = null;
-        }
-        if (_selectedExpenseCode == null && _expenseAccounts.length == 1) {
-          _selectedExpenseCode = _expenseAccounts.first.code.isNotEmpty
-              ? _expenseAccounts.first.code
-              : _expenseAccounts.first.accountId;
-        }
+        // Only a value the dropdown offers can be selected in it.
+        _selectedExpenseCode = resolveXeroExpenseCode(
+          _expenseAccounts,
+          res.selectedExpenseAccountCode ??
+              _profileController.accountingExpenseAccountCode.value,
+        );
 
         _isLoading = false;
       });
@@ -108,11 +95,17 @@ class _XeroPaymentAccountsSheetState extends State<XeroPaymentAccountsSheet> {
     final tenantId = AppPreferences.getTenantId();
     if (tenantId == null || tenantId.isEmpty) return;
 
-    if (_paymentAccounts.isNotEmpty &&
-        (_selectedPaymentAccountId == null || _selectedPaymentAccountId!.isEmpty)) {
+    final selectionError = xeroAccountSelectionError(
+      paymentAccounts: _paymentAccounts,
+      hasPaymentAccount: (_selectedPaymentAccountId ?? '').isNotEmpty,
+      feesEnabled: _profileController.accountingPaymentFeesEnabled.value,
+      expenseAccounts: _expenseAccounts,
+      expenseCode: _selectedExpenseCode,
+    );
+    if (selectionError != null) {
       AppSnackbar().show(
         title: 'Selection Required',
-        message: 'Please select a payment account for Xero sync.',
+        message: selectionError,
         type: SnackType.warning,
       );
       return;
@@ -125,9 +118,7 @@ class _XeroPaymentAccountsSheetState extends State<XeroPaymentAccountsSheet> {
               : (a.code.isNotEmpty ? a.code : a.name)) ==
           _selectedPaymentAccountId,
     );
-    final paymentCode = (selectedAcc != null && selectedAcc.code.isNotEmpty)
-        ? selectedAcc.code
-        : (selectedAcc?.accountId ?? '');
+    final paymentCode = selectedAcc?.code ?? '';
     final paymentAccountId = selectedAcc?.accountId ?? '';
     final paymentAccountName = selectedAcc?.name ?? '';
 
@@ -135,7 +126,9 @@ class _XeroPaymentAccountsSheetState extends State<XeroPaymentAccountsSheet> {
     try {
       await _profileController.saveXeroAccountCodes(
         paymentAccountCode: paymentCode,
-        expenseAccountCode: _selectedExpenseCode ?? '',
+        // With nothing chosen, the saved fee account is left as it is.
+        expenseAccountCode: _selectedExpenseCode ??
+            _profileController.accountingExpenseAccountCode.value,
         paymentAccountId: paymentAccountId,
         paymentAccountName: paymentAccountName,
       );

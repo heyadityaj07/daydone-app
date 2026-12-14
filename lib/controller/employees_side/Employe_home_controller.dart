@@ -6,7 +6,6 @@ import 'package:day_done/configure/custom_snackbar.dart';
 import 'package:day_done/model/home_job_model.dart';
 import 'package:day_done/offlinedata/sharepreferencedata.dart';
 import 'package:day_done/routes/routes.dart';
-import 'package:day_done/services/communication_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
@@ -1102,13 +1101,6 @@ class EmployeHomeController extends GetxController {
       }
 
       await jobDoc.update(updates);
-
-      if (allTasksDone && jobData?['status'] != 'completed') {
-        final tenantId = AppPreferences.getTenantId();
-        if (tenantId != null) {
-          CommunicationService.sendInvoiceOnCompletion(jobId, tenantId);
-        }
-      }
     } catch (e) {
       debugPrint("EmployeHomeController: Error updating task: $e");
       AppSnackbar().show(
@@ -1225,13 +1217,6 @@ class EmployeHomeController extends GetxController {
         }
 
         await jobDoc.update(updates);
-
-        if (allTasksDone && jobData?['status'] != 'completed') {
-          final tenantId = AppPreferences.getTenantId();
-          if (tenantId != null) {
-            CommunicationService.sendInvoiceOnCompletion(jobId, tenantId);
-          }
-        }
       }
 
       AppSnackbar().show(

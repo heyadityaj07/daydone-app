@@ -163,6 +163,16 @@ class SettingsController extends GetxController {
     return "Terms content not found.";
   }
 
+  /// Reloads only the business record, leaving unsaved edits on screen alone.
+  Future<void> reloadTenant() async {
+    final String? tenantId = AppPreferences.getTenantId();
+    if (tenantId == null || tenantId.isEmpty) return;
+    try {
+      final doc = await _db.collection('tenants').doc(tenantId).get();
+      if (doc.exists) tenantData.value = doc.data() ?? {};
+    } catch (_) {}
+  }
+
   Future<void> fetchSettings() async {
     final String? tenantId = AppPreferences.getTenantId();
     if (tenantId == null || tenantId.isEmpty) {

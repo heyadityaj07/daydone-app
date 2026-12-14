@@ -271,7 +271,9 @@ class AddSiteVisitController extends GetxController {
           'type': 'site_visit',
           'status': 'Site Visit',
           'paymentStatus': 'pending',
-          'scheduledAt': Timestamp.fromDate(schedAt),
+          // Like web: the visit's date lives in siteVisitDate and the
+          // siteVisits record, never in scheduledAt (web would draw it twice).
+          'scheduledAt': null,
           'scheduledTime': noTimeRequired.value ? '' : DateFormat('HH:mm').format(schedAt),
           'noTimeRequired': noTimeRequired.value,
           'noDateRequired': false,

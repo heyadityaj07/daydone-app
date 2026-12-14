@@ -1,3 +1,4 @@
+import 'package:day_done/model/invoice_selection.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -8,7 +9,11 @@ import 'package:day_done/configure/api_config.dart';
 import 'package:day_done/configure/custom_snackbar.dart';
 import 'package:day_done/controller/owner/settings/settings_controller.dart';
 import 'package:day_done/model/invoice_model.dart';
+import 'package:day_done/model/hub_invoice.dart';
+import 'package:day_done/model/money.dart';
+import 'package:day_done/model/task_order.dart';
 import 'package:day_done/model/xero_sync_state.dart';
+import 'package:day_done/services/invoice_delivery.dart';
 import 'package:day_done/offlinedata/sharepreferencedata.dart';
 import 'package:day_done/services/secure_storage_service.dart';
 import 'package:day_done/services/xero_service.dart';
@@ -115,7 +120,8 @@ class InvoiceHubController extends GetxController {
   bool get isXeroConnected {
     final integration = tenantInfo['accountingIntegration'];
     if (integration is Map) {
-      return integration['connected'] == true;
+      return integration['provider'] == 'xero' &&
+          integration['connected'] == true;
     }
     return false;
   }
@@ -128,66 +134,46 @@ class InvoiceHubController extends GetxController {
     return false;
   }
 
-  InvoiceDocumentModel? getInvoiceForJob(String jobId) {
-    final raw = invoicesList.firstWhereOrNull((inv) => inv['jobId'] == jobId);
-    if (raw != null) {
-      return InvoiceDocumentModel.fromMap(raw, id: raw['id']?.toString() ?? '');
-    }
-    return null;
-  }
+  List<InvoiceDocumentModel> _invoicesForJob(String jobId) => invoicesList
+      .where((inv) => inv['jobId'] == jobId)
+      .map((m) => InvoiceDocumentModel.fromMap(m, id: m['id']?.toString() ?? ''))
+      .where((inv) => !inv.isRevenueStub)
+      .toList();
+
+  InvoiceDocumentModel? getInvoiceForJob(String jobId) =>
+      invoiceForSyncDisplay(_invoicesForJob(jobId));
 
   Future<void> retryOrRecoverSync(String jobId) async {
-    final invoice = getInvoiceForJob(jobId);
+    if (syncingJobIds.contains(jobId)) return;
     final tenantId = AppPreferences.getTenantId() ?? '';
     if (tenantId.isEmpty) return;
 
     syncingJobIds.add(jobId);
     try {
-      if (invoice != null) {
-        final bool isRecovery = isExhaustedRecoveryEligible(invoice);
-        final res = await XeroService.syncInvoice(
-          tenantId: tenantId,
-          jobId: jobId,
-          invoiceId: invoice.id,
-          recovery: isRecovery,
-        );
-        if (res.success) {
-          AppSnackbar().show(
-            title: 'Success',
-            message: res.message ?? 'Invoice synced to Xero!',
-            type: SnackType.success,
-          );
-        } else {
-          AppSnackbar().show(
-            title: 'Error',
-            message: res.message ?? 'Sync failed',
-            type: SnackType.error,
-          );
-        }
-      } else {
-        final res = await XeroService.syncJob(
-          tenantId: tenantId,
-          jobId: jobId,
-        );
-        if (res.success) {
-          AppSnackbar().show(
-            title: 'Success',
-            message: res.message ?? 'Job synced to Xero!',
-            type: SnackType.success,
-          );
-        } else {
-          AppSnackbar().show(
-            title: 'Error',
-            message: res.message ?? 'Sync failed',
-            type: SnackType.error,
-          );
-        }
-      }
-    } on XeroCallFailure catch (e) {
+      final recovery = recoverableInvoice(_invoicesForJob(jobId));
+      final res = recovery == null
+          ? await XeroService.syncJob(tenantId: tenantId, jobId: jobId)
+          : await XeroService.syncInvoice(
+              tenantId: tenantId,
+              jobId: jobId,
+              invoiceId: recovery.id,
+              recovery: true,
+            );
       AppSnackbar().show(
-        title: 'Error',
-        message: e.message,
-        type: SnackType.error,
+        title: res.success
+            ? 'Success'
+            : (res.isNotGenerated ? 'Info' : 'Xero Sync'),
+        message: res.summary,
+        type: res.success
+            ? SnackType.success
+            : (res.isNotGenerated ? SnackType.info : SnackType.warning),
+      );
+    } on XeroCallFailure catch (e) {
+      final notGenerated = isXeroNotGeneratedError(e.message);
+      AppSnackbar().show(
+        title: notGenerated ? 'Info' : 'Error',
+        message: xeroErrorMessage(e.message),
+        type: notGenerated ? SnackType.info : SnackType.error,
       );
     } catch (e) {
       AppSnackbar().show(
@@ -302,6 +288,63 @@ class InvoiceHubController extends GetxController {
     }
   }
 
+  /// The invoice a Hub send is about. A completed deposit job bills its
+  /// balance on the `final` invoice once that exists.
+  String _invoiceTypeFor(Map<String, dynamic> job) {
+    final isCompleted =
+        (job['status'] ?? '').toString().trim().toLowerCase() == 'completed';
+    if (!isCompleted) {
+      final deposit = getDepositPercentage(job['paymentTerms']);
+      return deposit > 0 ? 'deposit' : 'full';
+    }
+    final hasFinal =
+        selectPersistedInvoice(invoicesList, '${job['id']}', 'final') != null;
+    return hasFinal ? 'final' : 'full';
+  }
+
+  /// Id of the job's own persisted invoice of [type], so a payment is
+  /// allocated to it.
+  String? _invoiceDocumentId(String jobId, String type) =>
+      selectPersistedInvoice(invoicesList, jobId, type)?['id']?.toString();
+
+  /// Records a deposit invoice for revenue reporting, once per job (and per
+  /// combined invoice). Mirrors the web's `upsertDepositShadow`.
+  Future<void> _upsertDepositRecord({
+    required String jobId,
+    String? combinedInvoiceId,
+    required Map<String, dynamic> data,
+  }) async {
+    final ref = _db
+        .collection('invoices')
+        .doc(depositRecordId(jobId, combinedInvoiceId));
+    // The invoice has already been sent, so a failed lookup must not fail the
+    // send; the fixed id still prevents repeat records.
+    try {
+      if ((await ref.get()).exists) return;
+
+      // Older records have random ids.
+      final existing = await _db
+          .collection('invoices')
+          .where('tenantId', isEqualTo: data['tenantId'])
+          .where('jobId', isEqualTo: jobId)
+          .get();
+      final alreadyRecorded = existing.docs.any(
+        (d) =>
+            d.data()['type'] == 'deposit' &&
+            d.data()['combinedInvoiceId'] == combinedInvoiceId,
+      );
+      if (alreadyRecorded) return;
+    } catch (e) {
+      debugPrint('[InvoiceHub] Deposit record lookup failed: $e');
+    }
+
+    await ref.set({
+      ...data,
+      'jobId': jobId,
+      if (combinedInvoiceId != null) 'combinedInvoiceId': combinedInvoiceId,
+    });
+  }
+
   /// Resolves the canonical or provisional invoice number matching web's resolveHubInvoiceNumber.
   String resolveInvoiceNumber(Map<String, dynamic> job) {
     // 1. Direct invoiceNumber property on job if already assigned
@@ -314,12 +357,23 @@ class InvoiceHubController extends GetxController {
 
     // 2. Check loaded persisted invoices for this jobId
     if (invoicesList.isNotEmpty && jobId.isNotEmpty) {
-      final persisted = invoicesList.firstWhereOrNull((inv) {
-        if (inv['jobId'] == jobId) return true;
-        final jobIds = inv['jobIds'];
-        if (jobIds is List && jobIds.contains(jobId)) return true;
-        return false;
-      });
+      bool numbered(Map<String, dynamic> inv) =>
+          (inv['invoiceNumber']?.toString().trim() ?? '').isNotEmpty;
+      final type = _invoiceTypeFor(job);
+      final persisted =
+          invoicesList.firstWhereOrNull(
+            (inv) =>
+                inv['jobId'] == jobId &&
+                inv['invoiceType'] == type &&
+                numbered(inv),
+          ) ??
+          invoicesList.firstWhereOrNull(
+            (inv) => inv['jobId'] == jobId && numbered(inv),
+          ) ??
+          invoicesList.firstWhereOrNull((inv) {
+            final jobIds = inv['jobIds'];
+            return jobIds is List && jobIds.contains(jobId) && numbered(inv);
+          });
 
       if (persisted != null) {
         final invNum = persisted['invoiceNumber']?.toString().trim();
@@ -430,10 +484,7 @@ class InvoiceHubController extends GetxController {
         continue;
       }
 
-      final double depositPercent = getDepositPercentage(
-        data['paymentTerms'],
-        data['depositPercentage'],
-      );
+      final double depositPercent = getDepositPercentage(data['paymentTerms']);
       final bool isCompleted =
           (data['status'] ?? '').toString().trim().toLowerCase() == "completed";
       final bool isDepositJob = depositPercent > 0;
@@ -512,15 +563,13 @@ class InvoiceHubController extends GetxController {
       data['paidAmount'] = paidAmt;
 
       final double targetAmount = isCompleted ? totalAmt : depositAmount;
-      final bool isPaid = targetAmount <= 0 || paidAmt >= targetAmount;
+      final bool isPaid = !isOutstanding(outstandingAmount(targetAmount, paidAmt));
       data['calculatedPaymentStatus'] = isPaid ? 'Paid' : 'Not Paid';
 
       final renderedJob = Map<String, dynamic>.from(data);
       (entry['jobs'] as List<Map<String, dynamic>>).add(renderedJob);
 
-      final double unpaidAmt =
-          (isCompleted ? totalAmt : depositAmount) - paidAmt;
-      final double clampedUnpaid = unpaidAmt > 0 ? unpaidAmt : 0.0;
+      final double clampedUnpaid = outstandingAmount(targetAmount, paidAmt);
       entry['totalUnpaid'] = (entry['totalUnpaid'] as double) + clampedUnpaid;
 
       if (isPending) {
@@ -755,39 +804,14 @@ class InvoiceHubController extends GetxController {
     return 0.0;
   }
 
-  double getDepositPercentage(dynamic terms, [dynamic fallback]) {
-    if (terms != null) {
-      if (terms is num) return terms.toDouble();
-      final termsStr = terms.toString().trim().toLowerCase();
-      if (termsStr.isNotEmpty &&
-          termsStr != 'total' &&
-          termsStr != 'due_on_completion' &&
-          termsStr != 'on_completion') {
-        if (termsStr.startsWith('deposit_')) {
-          final valStr = termsStr.replaceFirst('deposit_', '');
-          final cleaned = valStr.replaceAll(RegExp(r'[^0-9.-]'), '');
-          final val = double.tryParse(cleaned);
-          if (val != null) return val;
-        }
-        final match = RegExp(r'(\d+(\.\d+)?)').firstMatch(termsStr);
-        if (match != null) {
-          final val = double.tryParse(match.group(1)!);
-          if (val != null) return val;
-        }
-      }
-    }
-    if (fallback != null) {
-      if (fallback is num) return fallback.toDouble();
-      final cleaned = fallback.toString().replaceAll(RegExp(r'[^0-9.-]'), '');
-      final val = double.tryParse(cleaned);
-      if (val != null) return val;
-    }
-    return 0.0;
-  }
+  double getDepositPercentage(dynamic terms) => depositPercentageFor(terms);
 
   dynamic _makeJsonSerializable(dynamic value) {
     if (value is Map) {
-      return value.map((k, v) => MapEntry(k, _makeJsonSerializable(v)));
+      // String keys, or the result cannot be passed as Map<String, dynamic>.
+      return value.map<String, dynamic>(
+        (k, v) => MapEntry(k.toString(), _makeJsonSerializable(v)),
+      );
     } else if (value is Iterable) {
       return value.map((e) => _makeJsonSerializable(e)).toList();
     } else if (value is Timestamp) {
@@ -840,95 +864,45 @@ class InvoiceHubController extends GetxController {
 
   // --- ACTIONS ---
 
-  List<Map<String, dynamic>> deduplicateTasks(
-    List<Map<String, dynamic>> tasks,
-  ) {
-    final List<Map<String, dynamic>> result = [];
-    final Set<String> seenIds = {};
-    final Set<String> seenContentKeys = {};
-
-    for (var task in tasks) {
-      if ((task['status'] ?? '').toString().toLowerCase() == 'deleted') {
-        continue;
-      }
-
-      final id = (task['id'] ?? '').toString().trim();
-      if (id.isNotEmpty && seenIds.contains(id)) {
-        continue;
-      }
-
-      final name = (task['name'] ?? task['title'] ?? '')
-          .toString()
-          .trim()
-          .toLowerCase();
-      if (name.isEmpty) {
-        result.add(task);
-        continue;
-      }
-
-      final price = (task['price'] is num)
-          ? (task['price'] as num).toDouble()
-          : (double.tryParse(task['price']?.toString() ?? '') ?? 0.0);
-      final qty = ((task['quantity'] ?? task['qty']) is num)
-          ? ((task['quantity'] ?? task['qty']) as num).toDouble()
-          : (double.tryParse(
-                  (task['quantity'] ?? task['qty'])?.toString() ?? '',
-                ) ??
-                1.0);
-      final desc = (task['description'] ?? '').toString().trim().toLowerCase();
-      final cat = (task['category'] ?? '').toString().trim().toLowerCase();
-      final contentKey = '$name|$desc|$cat|$price|$qty';
-      if (seenContentKeys.contains(contentKey)) {
-        continue;
-      }
-
-      if (id.isNotEmpty) seenIds.add(id);
-      seenContentKeys.add(contentKey);
-      result.add(task);
-    }
-
-    final bool allHaveOrder =
-        result.isNotEmpty && result.every((t) => t['order'] is num);
-    if (allHaveOrder) {
-      result.sort((a, b) {
-        final aOrder = a['order'] as num;
-        final bOrder = b['order'] as num;
-        return aOrder.compareTo(bOrder);
-      });
-    }
-
-    return result;
-  }
-
+  /// The job's line items, chosen as the web chooses them: the `tasks`
+  /// documents in the job's order, else the lines embedded in the job.
   List<Map<String, dynamic>> getJobTasks(
     Map<String, dynamic> job, {
     List<Map<String, dynamic>>? allFetchedTasks,
   }) {
-    List<Map<String, dynamic>> raw = [];
-    if (job['employeeTasks'] != null &&
-        (job['employeeTasks'] is List) &&
-        (job['employeeTasks'] as List).isNotEmpty &&
-        (job['employeeTasks'] as List).any((t) => t is Map)) {
-      raw = (job['employeeTasks'] as List)
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e))
-          .toList();
-    } else if (job['tasks'] != null &&
-        (job['tasks'] is List) &&
-        (job['tasks'] as List).isNotEmpty &&
-        (job['tasks'] as List).any((t) => t is Map)) {
-      raw = (job['tasks'] as List)
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e))
-          .toList();
-    } else if (allFetchedTasks != null && allFetchedTasks.isNotEmpty) {
-      final jId = (job['id'] ?? '').toString();
-      raw = allFetchedTasks
-          .where((t) => (t['jobId'] ?? '').toString() == jId)
-          .map((e) => Map<String, dynamic>.from(e))
-          .toList();
+    List<Map<String, dynamic>> embedded(dynamic list) => list is List
+        ? list.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+        : [];
+
+    final jobId = (job['id'] ?? '').toString();
+    final fetched = (allFetchedTasks ?? [])
+        .where((t) => (t['jobId'] ?? '').toString() == jobId)
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+
+    var lines = fetched.isNotEmpty
+        ? orderTasksByJob(job['tasks'], fetched)
+        : embedded(job['tasks']);
+    if (lines.isEmpty) lines = embedded(job['employeeTasks']);
+    return lines
+        .where((t) => (t['status'] ?? '').toString().toLowerCase() != 'deleted')
+        .toList();
+  }
+
+  /// The invoice already recorded for this selection of jobs, if any.
+  Map<String, dynamic>? persistedInvoiceFor(List<Map<String, dynamic>> jobs) {
+    if (jobs.length == 1) {
+      return selectPersistedInvoice(
+        invoicesList,
+        '${jobs.first['id']}',
+        _invoiceTypeFor(jobs.first),
+      );
     }
-    return deduplicateTasks(raw);
+    return selectCombinedInvoice(
+      invoicesList,
+      jobs.map((j) => '${j['id']}').toSet(),
+      '${jobs.firstOrNull?['customerId'] ?? ''}',
+    );
   }
 
   Future<List<Map<String, dynamic>>> fetchTasksForJobs(
@@ -969,7 +943,7 @@ class InvoiceHubController extends GetxController {
     } catch (e) {
       debugPrint("Error fetching tasks: $e");
     }
-    return deduplicateTasks(allTasks);
+    return allTasks;
   }
 
   Future<String?> _createPaymentLink({
@@ -978,6 +952,8 @@ class InvoiceHubController extends GetxController {
     required String description,
     required String recordId,
     required String recordType,
+    String? invoiceType,
+    String? invoiceDocumentId,
   }) async {
     final double cleanAmount = double.parse(
       amount.clamp(0.0, 9999999.0).toStringAsFixed(2),
@@ -1016,6 +992,8 @@ class InvoiceHubController extends GetxController {
           : 'Payment for Job: $cleanRecordId',
       'recordId': cleanRecordId,
       'recordType': recordType.trim().isNotEmpty ? recordType.trim() : 'job',
+      if (invoiceType != null) 'invoiceType': invoiceType,
+      if (invoiceDocumentId != null) 'invoiceDocumentId': invoiceDocumentId,
     };
 
     String? paymentLink;
@@ -1096,9 +1074,10 @@ class InvoiceHubController extends GetxController {
     required String customerName,
     required String customerEmail,
     required String customerPhone,
-    required double amount,
     required String jobTitle,
+    required bool fromPreview,
   }) async {
+    if (isProcessing.value) return;
     isProcessing.value = true;
     processingMessage.value = "Sending invoice to $customerName...";
     SendingInvoiceProgressDialog.show(
@@ -1116,6 +1095,10 @@ class InvoiceHubController extends GetxController {
       final jobData = jobDoc.data() ?? {};
       jobData['id'] = jobDoc.id;
 
+      // Preferences may have changed since the screen opened.
+      await _fetchTenantInfo(tenantId);
+      final invoiceType = _invoiceTypeFor(jobData);
+
       final dynamic rawAllowed = jobData['allowedPaymentMethods'];
       final List<String> allowedMethods = (rawAllowed is List)
           ? rawAllowed.map((e) => e.toString().toLowerCase()).toList()
@@ -1125,15 +1108,41 @@ class InvoiceHubController extends GetxController {
           allowedMethods.contains('online_payment') ||
           allowedMethods.contains('card_payment');
 
+      // As on the web: Preview → Send asks for the unpaid balance, the row's
+      // Send button for the whole invoice.
+      final invoiceDocumentId = _invoiceDocumentId(jobId, invoiceType);
+      final double linkAmount;
+      if (fromPreview) {
+        final isCompleted =
+            (jobData['status'] ?? '').toString().trim().toLowerCase() ==
+            'completed';
+        final total = _toDouble(jobData['totalAmount']);
+        linkAmount = outstandingAmount(
+          isCompleted
+              ? total
+              : total * getDepositPercentage(jobData['paymentTerms']) / 100,
+          _confirmedPaid(jobData),
+        );
+      } else {
+        linkAmount = directSendAmount(
+          job: jobData,
+          invoice: invoicesList.firstWhereOrNull(
+            (inv) => inv['id'] == invoiceDocumentId,
+          ),
+        );
+      }
+
       // 2. Create Payment Link (if online payment is allowed and Stripe enabled)
       String? paymentLink;
       if (isOnlinePaymentAllowed) {
         paymentLink = await _createPaymentLink(
           tenantId: tenantId,
-          amount: amount,
+          amount: linkAmount,
           description: 'Invoice for Job: $jobTitle',
           recordId: jobId,
           recordType: 'job',
+          invoiceType: invoiceType,
+          invoiceDocumentId: invoiceDocumentId,
         );
       }
       if (paymentLink != null && paymentLink.isNotEmpty) {
@@ -1152,162 +1161,92 @@ class InvoiceHubController extends GetxController {
         'phone': customerPhone,
       };
 
-      if (tenantInfo.isEmpty) {
-        await _fetchTenantInfo(tenantId);
-      }
       final tenantData = {'id': tenantId, 'tenantId': tenantId, ...tenantInfo};
 
-      final String renderType = jobData['renderType'] ?? "full";
+      // The job document has no render fields, so derive them. A completed
+      // job's invoice counts as "full" for the bookkeeping below.
+      jobData['renderType'] = invoiceType == 'deposit' ? 'deposit' : 'full';
 
-      final payload = {
-        'data': {
+      final delivery = await deliverInvoice(
+        payload: _makeJsonSerializable({
           'job': jobData,
           'tasks': tasks,
           'tenantData': tenantData,
           'customerData': customerData,
           'paymentLink': paymentLink,
           'frontendUrl': ApiConfig.webUrl,
-          'invoiceType': renderType,
-        },
-      };
+          'invoiceType': invoiceType,
+        }),
+        preferences: tenantInfo['communicationPreferences']?['invoice'] as Map?,
+        email: customerEmail,
+        phone: customerPhone,
+      );
 
-      final serializedPayload = _makeJsonSerializable(payload);
-
-      bool emailSuccess = false;
-      if (customerEmail.isNotEmpty) {
-        try {
-          final authHeaders = await _getAuthHeaders();
-          var response = await http.post(
-            Uri.parse('${ApiConfig.baseUrl}/sendInvoiceEmail'),
-            headers: authHeaders,
-            body: jsonEncode(serializedPayload),
-          );
-
-          if (response.statusCode == 401) {
-            final freshHeaders = await _getAuthHeaders();
-            response = await http.post(
-              Uri.parse('${ApiConfig.baseUrl}/sendInvoiceEmail'),
-              headers: freshHeaders,
-              body: jsonEncode(serializedPayload),
-            );
-          }
-
-          if (response.statusCode == 200) {
-            emailSuccess = true;
-          } else {
-            // Fallback to callable for sendInvoiceEmail
-            try {
-              final directPayload = _makeJsonSerializable(
-                payload['data'] ?? payload,
-              );
-              await FirebaseFunctions.instanceFor(
-                region: 'us-central1',
-              ).httpsCallable('sendInvoiceEmail').call(directPayload);
-              emailSuccess = true;
-            } catch (e) {
-              debugPrint("Fallback callable sendInvoiceEmail error: $e");
-            }
-          }
-        } catch (e) {
-          debugPrint("Error sending single invoice email: $e");
-        }
-      }
-
-      // Handle SMS via callable (sendInvoiceSMS is single-job callable only)
-      bool sendSMS = tenantInfo['invoicingAutomation']?['sendSMS'] == true;
-      bool smsSuccess = false;
-      if (sendSMS && customerPhone.isNotEmpty) {
-        try {
-          final smsPayload = _makeJsonSerializable({
-            'job': jobData,
-            'tenantData': {
-              'id': tenantId,
-              'tenantId': tenantId,
-              'businessName':
-                  tenantInfo['businessName'] ?? tenantInfo['name'] ?? '',
-            },
-            'customerData': {
-              'id': customerId,
-              'fullName': customerName,
-              'phoneNumber': customerPhone,
-              'phone': customerPhone,
-            },
-            'invoiceType': jobData['renderType'] ?? 'full',
-            if (paymentLink != null && paymentLink.isNotEmpty)
-              'paymentLink': paymentLink,
-            'frontendUrl': ApiConfig.webUrl,
-          });
-
-          await FirebaseFunctions.instanceFor(
-            region: 'us-central1',
-          ).httpsCallable('sendInvoiceSMS').call(smsPayload);
-          smsSuccess = true;
-        } catch (e) {
-          debugPrint("Error calling sendInvoiceSMS callable: $e");
-        }
-      }
-
-      if (customerEmail.isEmpty && (!sendSMS || customerPhone.isEmpty)) {
-        AppSnackbar().show(
-          title: "Error",
-          message: "No contact details or automation disabled",
-          type: SnackType.error,
-        );
-        return;
-      }
-
-      final success = emailSuccess || smsSuccess;
-
-      if (success) {
+      if (delivery.delivered) {
         final String renderType = jobData['renderType'] ?? "full";
 
-        if (renderType == "full") {
-          // Update Firestore for full invoice
-          final updateMap = <String, dynamic>{
-            'invoiceSent': true,
-            'invoiceSentAt': FieldValue.serverTimestamp(),
-            'paymentStatus': 'pending',
-          };
-          if (paymentLink != null && paymentLink.isNotEmpty) {
-            updateMap['paymentLink'] = paymentLink;
+        // The customer has the invoice by now, so a failed write is reported
+        // as such and never as a failed send.
+        String? recordError;
+        try {
+          if (renderType == "full") {
+            // Update Firestore for full invoice
+            final updateMap = <String, dynamic>{
+              'invoiceSent': true,
+              'invoiceSentAt': FieldValue.serverTimestamp(),
+            };
+            if (paymentLink != null && paymentLink.isNotEmpty) {
+              updateMap['paymentLink'] = paymentLink;
+            }
+            await _db.collection('jobs').doc(jobId).update(updateMap);
+          } else {
+            // It's a deposit invoice. Create an invoice doc to track it
+            final depPct = getDepositPercentage(jobData['paymentTerms']);
+            await _upsertDepositRecord(
+              jobId: jobId,
+              data: {
+                'tenantId': tenantId,
+                'customerId': customerId,
+                'customerName': customerName,
+                'amount': _toDouble(jobData['totalAmount']) * depPct / 100,
+                'originalAmount': _toDouble(jobData['totalAmount']),
+                'type': 'deposit',
+                'depositPercentage': depPct,
+                'status': 'pending',
+                if (paymentLink != null && paymentLink.isNotEmpty)
+                  'paymentLink': paymentLink,
+                'createdAt': FieldValue.serverTimestamp(),
+                'dueDate': Timestamp.fromDate(
+                  DateTime.now().add(const Duration(days: 7)),
+                ),
+              },
+            );
           }
-          await _db.collection('jobs').doc(jobId).update(updateMap);
-        } else {
-          // It's a deposit invoice. Create an invoice doc to track it
-          final depPct = getDepositPercentage(
-            jobData['paymentTerms'],
-            jobData['depositPercentage'],
-          );
-          await _db.collection('invoices').add({
-            'jobId': jobId,
-            'tenantId': tenantId,
-            'customerId': customerId,
-            'customerName': customerName,
-            'amount': amount,
-            'originalAmount': _toDouble(jobData['totalAmount']),
-            'type': 'deposit',
-            'depositPercentage': depPct,
-            'status': 'pending',
-            if (paymentLink != null && paymentLink.isNotEmpty)
-              'paymentLink': paymentLink,
-            'createdAt': FieldValue.serverTimestamp(),
-            'dueDate': Timestamp.fromDate(
-              DateTime.now().add(const Duration(days: 7)),
-            ),
-          });
+        } catch (e) {
+          debugPrint('[InvoiceHub] Invoice sent but not recorded: $e');
+          recordError =
+              'The invoice was sent, but DayDone could not record it. Do not resend it.';
         }
 
         SendingInvoiceProgressDialog.hide();
         isProcessing.value = false;
         processingMessage.value = "";
 
+        final problems = [
+          if (delivery.error != null) delivery.error!,
+          if (recordError != null) recordError,
+        ];
         AppSnackbar().show(
-          title: "Success",
-          message: "${renderType.capitalize} invoice sent successfully",
-          type: SnackType.success,
+          title: problems.isEmpty
+              ? "Success"
+              : (delivery.error == null ? "Sent" : "Partly Sent"),
+          message: problems.isEmpty
+              ? "${renderType.capitalize} invoice sent successfully"
+              : "Invoice sent by ${delivery.sentVia.join(' & ')}. ${problems.join(' ')}",
+          type: problems.isEmpty ? SnackType.success : SnackType.warning,
         );
       } else {
-        throw Exception("Server returned error");
+        throw Exception(delivery.error);
       }
     } catch (e) {
       SendingInvoiceProgressDialog.hide();
@@ -1326,6 +1265,7 @@ class InvoiceHubController extends GetxController {
   }
 
   Future<void> sendReminder(Map<String, dynamic> job) async {
+    if (isProcessing.value) return;
     final customerId = job['customerId'];
     final customerGroup = customerGroups.firstWhereOrNull(
       (g) => g.customerId == customerId,
@@ -1334,9 +1274,9 @@ class InvoiceHubController extends GetxController {
 
     final double amount = _toDouble(job['renderAmount'] ?? job['totalAmount']);
     final double paid = _toDouble(job['paidAmount']);
-    final double remaining = (amount - paid).clamp(0, double.infinity);
+    final double remaining = outstandingAmount(amount, paid);
 
-    if (remaining <= 0) {
+    if (!isOutstanding(remaining)) {
       AppSnackbar().show(
         title: "Info",
         message: "Job is already paid",
@@ -1358,13 +1298,17 @@ class InvoiceHubController extends GetxController {
       final tenantId = AppPreferences.getTenantId();
       if (tenantId == null) return;
 
-      // 1. Create Payment Link
+      // 1. Create Payment Link, naming the invoice so the payment can be
+      // matched to it and sent to Xero.
+      final invoiceType = _invoiceTypeFor(job);
       final String? paymentLink = await _createPaymentLink(
         tenantId: tenantId,
         amount: remaining,
         description: 'Payment Reminder: ${job['title']}',
         recordId: job['id'],
         recordType: 'job',
+        invoiceType: invoiceType,
+        invoiceDocumentId: _invoiceDocumentId(job['id'], invoiceType),
       );
       if (paymentLink != null && paymentLink.isNotEmpty) {
         await _db.collection('jobs').doc(job['id']).update({
@@ -1372,77 +1316,67 @@ class InvoiceHubController extends GetxController {
         });
       }
 
-      final reminderData = {
-        'tenantId': tenantId,
-        'jobId': job['id'],
-        'customerId': customerId,
-        'customerName': customerGroup.customerName,
-        'customerPhone': customerGroup.phone,
-        'customerEmail': customerGroup.email,
-        'amountDue': remaining,
-        'paymentLink': paymentLink,
-        'jobReference': job['jobNumber'] ?? job['id'],
-        'jobName': job['title'] ?? "Service",
-        'communicationMethod': {
-          'email': true,
-          'sms': tenantInfo['invoicingAutomation']?['sendSMS'] == true,
-        },
+      await _fetchTenantInfo(tenantId);
+      final prefs = tenantInfo['communicationPreferences']?['reminder'] as Map?;
+      final bool wantsEmail =
+          (prefs?['email'] ?? tenantInfo['sendEmailReminders'] ?? true) == true;
+      final bool wantsSms =
+          (prefs?['sms'] ?? tenantInfo['sendSMSReminders'] ?? false) == true;
+
+      // The backend replaces `amountDue` and `paymentLink` with its own
+      // figures; sending a link only says that one is wanted.
+      final reminderData = Map<String, dynamic>.from(
+        _makeJsonSerializable({
+          'tenantId': tenantId,
+          'jobId': job['id'],
+          'customerId': customerId,
+          'customerName': customerGroup.customerName,
+          'customerPhone': customerGroup.phone,
+          'customerEmail': customerGroup.email,
+          'amountDue': remaining,
+          'paymentLink': paymentLink,
+          'allowedPaymentMethods': job['allowedPaymentMethods'] ?? [],
+          'jobReference': job['jobNumber'] ?? job['id'],
+          'jobName': job['title'] ?? "Service",
+        }),
+      );
+
+      final channels = {
+        if (wantsEmail && customerGroup.email.isNotEmpty)
+          'Email': 'sendPaymentReminderEmail',
+        if (wantsSms && customerGroup.phone.isNotEmpty)
+          'SMS': 'sendPaymentReminderSMS',
       };
-
-      final serialized = _makeJsonSerializable({'data': reminderData});
-
-      final authHeaders = await _getAuthHeaders();
-      bool emailSent = false;
-      try {
-        final emailResp = await http.post(
-          Uri.parse('${ApiConfig.baseUrl}/sendPaymentReminderEmail'),
-          headers: authHeaders,
-          body: jsonEncode(serialized),
+      if (channels.isEmpty) {
+        throw Exception(
+          'No reminder method is enabled for this customer\'s contact details.',
         );
-        if (emailResp.statusCode == 200) {
-          emailSent = true;
-        }
-      } catch (_) {}
+      }
 
-      if (!emailSent) {
+      final sent = <String>[];
+      final errors = <String>[];
+      for (final channel in channels.entries) {
         try {
           await FirebaseFunctions.instance
-              .httpsCallable('sendPaymentReminderEmail')
-              .call(serialized);
-        } catch (_) {}
-      }
-
-      if (reminderData['communicationMethod']['sms'] == true &&
-          customerGroup.phone.isNotEmpty) {
-        bool smsSent = false;
-        try {
-          final smsResp = await http.post(
-            Uri.parse('${ApiConfig.baseUrl}/sendPaymentReminderSMS'),
-            headers: authHeaders,
-            body: jsonEncode(serialized),
-          );
-          if (smsResp.statusCode == 200) {
-            smsSent = true;
-          }
-        } catch (_) {}
-
-        if (!smsSent) {
-          try {
-            await FirebaseFunctions.instance
-                .httpsCallable('sendPaymentReminderSMS')
-                .call(serialized);
-          } catch (_) {}
+              .httpsCallable(channel.value)
+              .call(reminderData);
+          sent.add(channel.key);
+        } catch (e) {
+          errors.add('${channel.key}: ${backendErrorMessage(e)}');
         }
       }
+      if (sent.isEmpty) throw Exception(errors.join('\n'));
 
       SendingInvoiceProgressDialog.hide();
       isProcessing.value = false;
       processingMessage.value = "";
 
       AppSnackbar().show(
-        title: "Sent",
-        message: "Reminder sent to ${customerGroup.customerName}",
-        type: SnackType.success,
+        title: errors.isEmpty ? "Sent" : "Partly Sent",
+        message: errors.isEmpty
+            ? "Reminder sent to ${customerGroup.customerName}"
+            : "Reminder sent by ${sent.join(' & ')}. ${errors.join(' ')}",
+        type: errors.isEmpty ? SnackType.success : SnackType.warning,
       );
     } catch (e) {
       SendingInvoiceProgressDialog.hide();
@@ -1551,106 +1485,19 @@ class InvoiceHubController extends GetxController {
         } catch (_) {}
       }
 
-      double totalSubtotal = 0;
-      double totalVat = 0;
-      double totalDiscount = 0;
-      double totalPaid = 0;
-
-      for (var job in jobs) {
-        totalPaid += _toDouble(job['paidAmount']);
-        final Map<String, dynamic> snapshot = job['vatSnapshot'] ?? {};
-        final Map<String, dynamic> tenantVat = tenantInfo['vatSettings'] ?? {};
-
-        final bool vatEnabled =
-            job['vatEnabled'] ??
-            snapshot['enabled'] ??
-            tenantVat['enabled'] ??
-            false;
-        final bool isVatExempt =
-            job['customerVatExempt'] == true || job['vatExempt'] == true;
-        final bool pricesIncludeVAT =
-            job['pricesIncludeVAT'] ??
-            snapshot['pricesIncludeVAT'] ??
-            tenantVat['pricesIncludeVAT'] ??
-            false;
-        final double defaultRate = _toDouble(
-          job['vatRate'] ??
-              snapshot['defaultRate'] ??
-              tenantVat['defaultRate'] ??
-              20.0,
-        );
-
-        final double discountVal = _toDouble(job['discountValue']);
-        final String discountType = job['discountType'] == 'percent'
-            ? 'percentage'
-            : (job['discountType'] ?? 'fixed');
-
-        double jobSubtotal = 0;
-        double jobVat = 0;
-
-        List<Map<String, dynamic>> jobTasks = getJobTasks(
-          job,
-          allFetchedTasks: allTasks,
-        );
-
-        if (jobTasks.isEmpty) {
-          // Fallback for jobs without tasks in the 'tasks' collection
-          final double jobPrice = _toDouble(
-            job['renderAmount'] ?? job['totalAmount'] ?? job['amount'],
-          );
-          if (vatEnabled && !isVatExempt) {
-            if (pricesIncludeVAT) {
-              final double net = jobPrice / (1 + defaultRate / 100);
-              jobVat += (jobPrice - net);
-              jobSubtotal += net;
-            } else {
-              jobVat += (jobPrice * defaultRate / 100);
-              jobSubtotal += jobPrice;
-            }
-          } else {
-            jobSubtotal += jobPrice;
-          }
-        } else {
-          for (var task in jobTasks) {
-            final double qty = _toDouble(task['qty'] ?? task['quantity'] ?? 1);
-            final double price = _toDouble(task['price']);
-            final double lineTotal = qty * price;
-            final double taskRate = _toDouble(task['vatRate'] ?? defaultRate);
-
-            if (vatEnabled && !isVatExempt) {
-              if (pricesIncludeVAT) {
-                final double net = lineTotal / (1 + taskRate / 100);
-                jobVat += (lineTotal - net);
-                jobSubtotal += net;
-              } else {
-                jobVat += (lineTotal * taskRate / 100);
-                jobSubtotal += lineTotal;
-              }
-            } else {
-              jobSubtotal += lineTotal;
-            }
-          }
-        }
-
-        totalSubtotal += jobSubtotal;
-        totalVat += jobVat;
-
-        if (discountVal > 0) {
-          final double jobWithVat = jobSubtotal + jobVat;
-          if (discountType == 'percentage') {
-            totalDiscount += jobWithVat * (discountVal / 100);
-          } else {
-            totalDiscount += discountVal;
-          }
-        }
-      }
-
-      final double totalAmount = (totalSubtotal + totalVat - totalDiscount)
-          .clamp(0, double.infinity);
-      final double remainingAmount = (totalAmount - totalPaid).clamp(
-        0,
-        double.infinity,
+      final persisted = persistedInvoiceFor(jobs);
+      final figures = hubInvoiceFigures(
+        jobs: [
+          for (final job in jobs)
+            (job: job, tasks: getJobTasks(job, allFetchedTasks: allTasks)),
+        ],
+        tenantVat: tenantInfo['vatSettings'],
+        persisted: persisted,
       );
+      final double totalSubtotal = figures.subtotal;
+      final double totalVat = figures.vat;
+      final double totalDiscount = figures.discount;
+      final double totalPaid = figures.paid;
 
       pdf.addPage(
         pw.MultiPage(
@@ -1805,10 +1652,15 @@ class InvoiceHubController extends GetxController {
                 );
               }
 
-              List<Map<String, dynamic>> jobTasks = getJobTasks(
-                job,
-                allFetchedTasks: allTasks,
-              );
+              // An invoice already recorded keeps the lines it was sent with.
+              final recordedLines = persisted?['lineItems'];
+              final List<Map<String, dynamic>> jobTasks =
+                  !isBulk && recordedLines is List && recordedLines.isNotEmpty
+                  ? recordedLines
+                        .whereType<Map>()
+                        .map((e) => Map<String, dynamic>.from(e))
+                        .toList()
+                  : getJobTasks(job, allFetchedTasks: allTasks);
 
               final groupMap = <String, String>{};
               final rawLineItemGroups = job['lineItemGroups'];
@@ -2312,7 +2164,7 @@ class InvoiceHubController extends GetxController {
                               ),
                             ),
                             pw.Text(
-                              "£${(totalPaid > 0 ? remainingAmount : totalAmount).toStringAsFixed(2)}",
+                              "£${figures.due.toStringAsFixed(2)}",
                               style: pw.TextStyle(
                                 fontSize: 11,
                                 fontWeight: pw.FontWeight.bold,
@@ -2571,8 +2423,29 @@ class InvoiceHubController extends GetxController {
     );
   }
 
+  double _confirmedPaid(Map<String, dynamic> job) {
+    final records = job['paymentRecords'];
+    if (records is! List) return 0.0;
+    return records
+        .where(
+          (r) =>
+              r is Map &&
+              (r['status'] == 'verified' || r['status'] == 'succeeded'),
+        )
+        .fold(0.0, (s, r) => s + _toDouble(r['amount']));
+  }
+
+  Map<String, dynamic> _decodeBody(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      return decoded is Map ? Map<String, dynamic>.from(decoded) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
   Future<void> sendBulkInvoices() async {
-    if (selectedJobIds.isEmpty) return;
+    if (selectedJobIds.isEmpty || isProcessing.value) return;
 
     final tenantId = AppPreferences.getTenantId();
     if (tenantId == null) return;
@@ -2608,6 +2481,8 @@ class InvoiceHubController extends GetxController {
 
       final allTasks = await fetchTasksForJobs(jobIdsList);
 
+      await _fetchTenantInfo(tenantId);
+
       // 2. Group by customer
       final Map<String, List<Map<String, dynamic>>> customerGroupsMap = {};
       for (var job in allSelectedJobs) {
@@ -2617,6 +2492,7 @@ class InvoiceHubController extends GetxController {
 
       // 3. For each customer, send combined invoice
       int successCount = 0;
+      final failures = <String>[];
       final authHeaders = await _getAuthHeaders();
 
       for (var entry in customerGroupsMap.entries) {
@@ -2658,40 +2534,54 @@ class InvoiceHubController extends GetxController {
           'phone': customerGroup.phone,
         };
 
-        final bool sendSMS =
-            tenantInfo['invoicingAutomation']?['sendSMS'] == true;
-
-        if (customerGroup.email.isEmpty &&
-            (!sendSMS || customerGroup.phone.isEmpty)) {
-          debugPrint(
-            "[InvoiceHub] Skipping customer ${customerGroup.customerName}: missing contact details",
+        final isCombined = customerJobs.length > 1;
+        final invoicePrefs =
+            tenantInfo['communicationPreferences']?['invoice'] as Map?;
+        if (isCombined) {
+          final blocker = combinedInvoiceBlocker(
+            invoicePrefs,
+            customerGroup.email,
           );
-          continue;
+          if (blocker != null) {
+            failures.add('${customerGroup.customerName}: $blocker');
+            continue;
+          }
         }
 
-        // Create consolidated payment link (if applicable)
+        // Create consolidated payment link (if applicable) for what is still
+        // owed. A combined link is recorded against the combined invoice, so
+        // the payment is split across its jobs.
         String? paymentLink;
-        final totalAmount = customerJobs.fold(
-          0.0,
-          (sum, j) => sum + _toDouble(j['renderAmount'] ?? j['totalAmount']),
-        );
         final safeRecordId = cId.length > 5 ? cId.substring(0, 5) : cId;
-        final String firstJobId =
-            (customerJobs.isNotEmpty
-                    ? (customerJobs.first['id'] ??
-                          customerJobs.first['jobId'] ??
-                          '')
-                    : '')
-                .toString();
-        if (totalAmount > 0.5 && firstJobId.isNotEmpty) {
+        final manualInvoiceId =
+            'bulk_${safeRecordId}_${DateFormat('HHmmss').format(DateTime.now())}';
+        final String firstJobId = (customerJobs.first['id'] ?? '').toString();
+        final singleType = isCombined
+            ? null
+            : _invoiceTypeFor(customerJobs.first);
+        // Each job's total (or deposit) less its confirmed payments.
+        final totalDue = customerJobs.fold(
+          0.0,
+          (sum, j) =>
+              sum +
+              outstandingAmount(
+                _toDouble(j['renderAmount'] ?? j['totalAmount']),
+                _confirmedPaid(j),
+              ),
+        );
+        if (totalDue > 0.5 && firstJobId.isNotEmpty) {
           paymentLink = await _createPaymentLink(
             tenantId: tenantId,
-            amount: totalAmount,
-            description: customerJobs.length == 1
-                ? 'Invoice for Job: ${customerJobs.first['title'] ?? firstJobId}'
-                : 'Combined Invoice for ${customerJobs.length} Jobs',
-            recordId: firstJobId,
-            recordType: 'job',
+            amount: totalDue,
+            description: isCombined
+                ? 'Combined Invoice for ${customerJobs.length} Jobs'
+                : 'Invoice for Job: ${customerJobs.first['title'] ?? firstJobId}',
+            recordId: isCombined ? manualInvoiceId : firstJobId,
+            recordType: isCombined ? 'combined_invoice' : 'job',
+            invoiceType: singleType,
+            invoiceDocumentId: singleType == null
+                ? null
+                : _invoiceDocumentId(firstJobId, singleType),
           );
         }
 
@@ -2702,9 +2592,9 @@ class InvoiceHubController extends GetxController {
           copy['id'] = job['id'] ?? job['jobId'];
           copy['title'] =
               job['title'] ?? job['jobTitle'] ?? 'Job #${job['id']}';
-          copy['totalAmount'] = _toDouble(
-            job['renderAmount'] ?? job['totalAmount'] ?? 0.0,
-          );
+          // The job's whole total, even for a deposit: the payment webhook
+          // applies the deposit percentage to it.
+          copy['totalAmount'] = _toDouble(job['totalAmount']);
           copy['tasks'] = (job['tasks'] as List<dynamic>?) ?? [];
           if (job['lineItemGroups'] != null) {
             copy['lineItemGroups'] = job['lineItemGroups'];
@@ -2728,13 +2618,33 @@ class InvoiceHubController extends GetxController {
           ...tenantInfo,
         };
 
-        final manualInvoiceId =
-            'bulk_${safeRecordId}_${DateFormat('HHmmss').format(DateTime.now())}';
-
-        // 1. sendCombinedInvoiceEmail — HTTP POST (not callable)
-        // URL: …/sendCombinedInvoiceEmail, requires header Authorization: Bearer <Firebase ID token>
-        bool emailSuccess = false;
-        if (customerGroup.email.isNotEmpty) {
+        bool customerSuccess = false;
+        String? combinedInvoiceId;
+        if (!isCombined) {
+          // One job is an individual invoice (which syncs to Xero), never a
+          // combined one.
+          final job = customerJobs.first;
+          final delivery = await deliverInvoice(
+            payload: _makeJsonSerializable({
+              'job': job,
+              'tasks': job['tasks'],
+              'tenantData': tenantData,
+              'customerData': customerData,
+              'paymentLink': paymentLink,
+              'frontendUrl': ApiConfig.webUrl,
+              'invoiceType': singleType,
+            }),
+            preferences: invoicePrefs,
+            email: customerGroup.email,
+            phone: customerGroup.phone,
+          );
+          customerSuccess = delivery.delivered;
+          if (delivery.error != null) {
+            failures.add('${customerGroup.customerName}: ${delivery.error}');
+          }
+        } else {
+          // sendCombinedInvoiceEmail — HTTP POST (not callable), requires
+          // header Authorization: Bearer <Firebase ID token>
           final emailPayload = {
             'jobs': formattedJobs,
             'tenantData': tenantData,
@@ -2750,9 +2660,6 @@ class InvoiceHubController extends GetxController {
           });
 
           try {
-            debugPrint(
-              "[InvoiceHub] Sending combined email to ${customerGroup.email} via ${ApiConfig.sendCombinedInvoiceEmailUrl}",
-            );
             var emailResponse = await http.post(
               Uri.parse(ApiConfig.sendCombinedInvoiceEmailUrl),
               headers: authHeaders,
@@ -2761,9 +2668,6 @@ class InvoiceHubController extends GetxController {
 
             // If unauthorized (401), force-refresh token and retry once
             if (emailResponse.statusCode == 401) {
-              debugPrint(
-                "[InvoiceHub] 401 received from sendCombinedInvoiceEmail, refreshing token and retrying...",
-              );
               final freshHeaders = await _getAuthHeaders();
               emailResponse = await http.post(
                 Uri.parse(ApiConfig.sendCombinedInvoiceEmailUrl),
@@ -2772,132 +2676,67 @@ class InvoiceHubController extends GetxController {
               );
             }
 
-            if (emailResponse.statusCode == 200) {
-              debugPrint(
-                "[InvoiceHub] sendCombinedInvoiceEmail succeeded (200) for ${customerGroup.customerName}",
-              );
-              emailSuccess = true;
+            customerSuccess = emailResponse.statusCode == 200;
+            final body = _decodeBody(emailResponse.body);
+            if (customerSuccess) {
+              combinedInvoiceId =
+                  body['invoiceId']?.toString() ?? manualInvoiceId;
             } else {
-              debugPrint(
-                "[InvoiceHub] sendCombinedInvoiceEmail failed (${emailResponse.statusCode}): ${emailResponse.body}",
+              failures.add(
+                '${customerGroup.customerName}: combined invoice failed. ${body['error'] ?? 'Status ${emailResponse.statusCode}'}',
               );
             }
           } catch (e) {
-            debugPrint(
-              "[InvoiceHub] Error calling sendCombinedInvoiceEmail: $e",
-            );
+            failures.add('${customerGroup.customerName}: $e');
           }
         }
-
-        // 2. sendInvoiceSMS — callable (httpsCallable(functions, 'sendInvoiceSMS')), single-job only
-        // Loop sendInvoiceSMS per job
-        bool smsSuccess = false;
-        if (sendSMS && customerGroup.phone.isNotEmpty) {
-          debugPrint(
-            "[InvoiceHub] Sending invoice SMS per job for ${customerGroup.customerName} (${customerJobs.length} jobs)",
-          );
-          final smsCallable = FirebaseFunctions.instanceFor(
-            region: 'us-central1',
-          ).httpsCallable('sendInvoiceSMS');
-
-          final smsResults = await Future.wait(
-            customerJobs.map((job) async {
-              try {
-                final jobMap = {
-                  'id': job['id'],
-                  'jobid': job['id'],
-                  'title':
-                      job['title'] ?? job['jobTitle'] ?? 'Job #${job['id']}',
-                  'totalAmount': _toDouble(
-                    job['renderAmount'] ?? job['totalAmount'] ?? 0.0,
-                  ),
-                  'paymentRecords': job['paymentRecords'] ?? [],
-                  'paymentTerms': job['paymentTerms'],
-                  'tenantId': tenantId,
-                  'tasks': (job['tasks'] as List<dynamic>?) ?? [],
-                  if (job['lineItemGroups'] != null)
-                    'lineItemGroups': job['lineItemGroups'],
-                  if (job['worksOrder'] != null)
-                    'worksOrder': job['worksOrder'],
-                };
-
-                final smsJobData = _makeJsonSerializable({
-                  'job': jobMap,
-                  'tenantData': {
-                    'id': tenantId,
-                    'tenantId': tenantId,
-                    'businessName':
-                        tenantInfo['businessName'] ?? tenantInfo['name'] ?? '',
-                  },
-                  'customerData': {
-                    'id': cId,
-                    'fullName': customerGroup.customerName,
-                    'phoneNumber': customerGroup.phone,
-                    'phone': customerGroup.phone,
-                  },
-                  'invoiceType': job['renderType'] ?? 'full',
-                  if (paymentLink != null && paymentLink.isNotEmpty)
-                    'paymentLink': paymentLink,
-                  'frontendUrl': ApiConfig.webUrl,
-                });
-
-                final res = await smsCallable.call(smsJobData);
-                debugPrint(
-                  "[InvoiceHub] sendInvoiceSMS callable succeeded for job ${job['id']}: ${res.data}",
-                );
-                return true;
-              } catch (e) {
-                debugPrint(
-                  "[InvoiceHub] sendInvoiceSMS callable failed for job ${job['id']}: $e",
-                );
-                return false;
-              }
-            }),
-          );
-
-          smsSuccess = smsResults.any((res) => res == true);
-        }
-
-        final customerSuccess = emailSuccess || smsSuccess;
 
         if (customerSuccess) {
           successCount++;
           // Update jobs and create invoices for deposits
           for (var job in customerJobs) {
-            final String renderType = job['renderType'] ?? "full";
-            if (renderType == "full") {
-              final updateData = <String, dynamic>{
-                'invoiceSent': true,
-                'invoiceSentAt': FieldValue.serverTimestamp(),
-                'paymentStatus': 'pending',
-              };
-              if (paymentLink != null && paymentLink.isNotEmpty) {
-                updateData['paymentLink'] = paymentLink;
+            try {
+              final String renderType = job['renderType'] ?? "full";
+              if (renderType == "full") {
+                final updateData = <String, dynamic>{
+                  'invoiceSent': true,
+                  'invoiceSentAt': FieldValue.serverTimestamp(),
+                  if (combinedInvoiceId != null)
+                    'combinedInvoiceId': combinedInvoiceId,
+                };
+                if (paymentLink != null && paymentLink.isNotEmpty) {
+                  updateData['paymentLink'] = paymentLink;
+                }
+                await _db.collection('jobs').doc(job['id']).update(updateData);
+              } else {
+                // It's a deposit invoice. Create an invoice doc
+                final depPct = getDepositPercentage(job['paymentTerms']);
+                await _upsertDepositRecord(
+                  jobId: job['id'],
+                  combinedInvoiceId: combinedInvoiceId,
+                  data: {
+                    'tenantId': tenantId,
+                    'customerId': cId,
+                    'customerName': customerGroup.customerName,
+                    'amount': _toDouble(job['renderAmount']),
+                    'originalAmount': _toDouble(job['totalAmount']),
+                    'type': 'deposit',
+                    'depositPercentage': depPct,
+                    'status': 'pending',
+                    if (paymentLink != null && paymentLink.isNotEmpty)
+                      'paymentLink': paymentLink,
+                    'createdAt': FieldValue.serverTimestamp(),
+                    'dueDate': Timestamp.fromDate(
+                      DateTime.now().add(const Duration(days: 7)),
+                    ),
+                  },
+                );
               }
-              await _db.collection('jobs').doc(job['id']).update(updateData);
-            } else {
-              // It's a deposit invoice. Create an invoice doc
-              final depPct = getDepositPercentage(
-                job['paymentTerms'],
-                job['depositPercentage'],
+            } catch (e) {
+              debugPrint('[InvoiceHub] Invoice sent but not recorded: $e');
+              failures.add(
+                '${customerGroup.customerName}: "${job['title'] ?? job['id']}" was sent but could not be recorded. Do not resend it.',
               );
-              await _db.collection('invoices').add({
-                'jobId': job['id'],
-                'tenantId': tenantId,
-                'customerId': cId,
-                'customerName': customerGroup.customerName,
-                'amount': _toDouble(job['renderAmount']),
-                'originalAmount': _toDouble(job['totalAmount']),
-                'type': 'deposit',
-                'depositPercentage': depPct,
-                'status': 'pending',
-                if (paymentLink != null && paymentLink.isNotEmpty)
-                  'paymentLink': paymentLink,
-                'createdAt': FieldValue.serverTimestamp(),
-                'dueDate': Timestamp.fromDate(
-                  DateTime.now().add(const Duration(days: 7)),
-                ),
-              });
             }
           }
         }
@@ -2910,12 +2749,16 @@ class InvoiceHubController extends GetxController {
       if (successCount > 0) {
         clearSelection();
         AppSnackbar().show(
-          title: "Success",
-          message: "Sent invoices for $successCount customers",
-          type: SnackType.success,
+          title: failures.isEmpty ? "Success" : "Partly Sent",
+          message: failures.isEmpty
+              ? "Sent invoices for $successCount customers"
+              : "Sent invoices for $successCount customers.\n${failures.join('\n')}",
+          type: failures.isEmpty ? SnackType.success : SnackType.warning,
         );
       } else {
-        throw Exception("Failed to send any invoices");
+        throw Exception(
+          failures.isEmpty ? "Failed to send any invoices" : failures.join('\n'),
+        );
       }
     } catch (e) {
       SendingInvoiceProgressDialog.hide();

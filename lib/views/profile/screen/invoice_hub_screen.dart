@@ -1,3 +1,5 @@
+import 'package:day_done/model/hub_invoice.dart';
+import 'package:day_done/model/money.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:day_done/configure/custom_snackbar.dart';
 import 'package:day_done/configure/frontfamily.dart';
@@ -744,75 +746,82 @@ class InvoiceHubScreen extends GetView<InvoiceHubController> {
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                title,
-                style: outfitTextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w400,
-                  color: theme.titleColor,
+          child: SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                Text(
+                  title,
+                  style: outfitTextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w400,
+                    color: theme.titleColor,
+                  ),
                 ),
-              ),
-              Row(
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        "TOTAL AMOUNT",
-                        style: outfitTextStyle(
-                          fontSize: 8,
-                          fontWeight: FontWeight.w800,
-                          color: theme.subtitleColor,
-                        ).copyWith(letterSpacing: 0.5),
-                      ),
-                      Text(
-                        NumberFormat.currency(
-                          locale: "en_GB",
-                          symbol: "£",
-                        ).format(totalAmount),
-                        style: outfitBold(
-                          fontSize: 14,
-                          color: const Color(0xFF2563EB),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          "TOTAL AMOUNT",
+                          style: outfitTextStyle(
+                            fontSize: 8,
+                            fontWeight: FontWeight.w800,
+                            color: theme.subtitleColor,
+                          ).copyWith(letterSpacing: 0.5),
                         ),
-                      ),
-                    ],
-                  ),
-                  16.width,
-                  _buildWebStyleButton(
-                    jobs.every(
+                        Text(
+                          NumberFormat.currency(
+                            locale: "en_GB",
+                            symbol: "£",
+                          ).format(totalAmount),
+                          style: outfitBold(
+                            fontSize: 14,
+                            color: const Color(0xFF2563EB),
+                          ),
+                        ),
+                      ],
+                    ),
+                    16.width,
+                    _buildWebStyleButton(
+                      jobs.every(
+                            (j) => controller.selectedJobIds.contains(j['id']),
+                          )
+                          ? "Deselect All"
+                          : "Select All",
+                      const Color(0xFF9333EA),
+                      () => controller.toggleCustomerSelectAll(group, jobs),
+                    ),
+                    8.width,
+                    _buildWebStyleButton(
+                      "Actions",
+                      const Color(0xFFF3F4F6),
+                      () {
+                        if (jobs.any(
                           (j) => controller.selectedJobIds.contains(j['id']),
-                        )
-                        ? "Deselect All"
-                        : "Select All",
-                    const Color(0xFF9333EA),
-                    () => controller.toggleCustomerSelectAll(group, jobs),
-                  ),
-                  8.width,
-                  _buildWebStyleButton(
-                    "Actions",
-                    const Color(0xFFF3F4F6),
-                    () {
-                      if (jobs.any(
-                        (j) => controller.selectedJobIds.contains(j['id']),
-                      )) {
-                        controller.openBulkPreview(group, jobs);
-                      } else {
-                        AppSnackbar().show(
-                          title: "Info",
-                          message: "Select at least one job first",
-                          type: SnackType.info,
-                        );
-                      }
-                    },
-                    isSecondary: true,
-                    textColor: Colors.black87,
-                  ),
-                ],
-              ),
-            ],
+                        )) {
+                          controller.openBulkPreview(group, jobs);
+                        } else {
+                          AppSnackbar().show(
+                            title: "Info",
+                            message: "Select at least one job first",
+                            type: SnackType.info,
+                          );
+                        }
+                      },
+                      isSecondary: true,
+                      textColor: Colors.black87,
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
         8.height,
@@ -1059,173 +1068,207 @@ class InvoiceHubScreen extends GetView<InvoiceHubController> {
               ],
             ),
             20.height,
-            Row(
-              children: [
-                36.width, // Offset for checkbox
-                InkWell(
-                  onTap: () {
-                    final statusStr =
-                        job['calculatedPaymentStatus'] ??
-                        (job['paymentStatus'] == 'paid' ? "Paid" : "Not Paid");
-                    final isPaid = statusStr == "Paid" || statusStr == "paid";
-                    Get.toNamed(
-                      '/jobs',
-                      arguments: {
-                        'initialTab': isPaid ? 'all' : 'unpaid',
-                        'fromInvoiceHub': true,
-                        'jobId': job['id'],
-                      },
-                    );
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.transparent,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Builder(
-                      builder: (context) {
-                        final statusStr =
-                            job['calculatedPaymentStatus'] ??
-                            (job['paymentStatus'] == 'paid'
-                                ? "Paid"
-                                : "Not Paid");
-                        final isPaid =
-                            statusStr == "Paid" || statusStr == "paid";
-                        return Text(
-                          isPaid ? "Paid" : "Not Paid",
-                          style: outfitBold(
-                            fontSize: 12,
-                            color: isPaid
-                                ? const Color(0xFF16A34A)
-                                : theme.subtitleColor,
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ),
-                if (controller.isXeroConnected) ...[
-                  8.width,
-                  Builder(
-                    builder: (context) {
-                      final invoice = controller.getInvoiceForJob(jobId);
-                      final state = deriveXeroSyncState(
-                        isXeroConnected: controller.isXeroConnected,
-                        autoSync: controller.isXeroAutoSync,
-                        invoice: invoice,
-                      );
-                      final isSyncing = controller.syncingJobIds.contains(jobId);
-                      final isAttention = state == XeroInvoiceSyncState.needsAttention;
-                      final isRetrying = state == XeroInvoiceSyncState.retrying;
-
-                      return InkWell(
-                        onTap: (isAttention || isRetrying)
-                            ? () => controller.retryOrRecoverSync(jobId)
-                            : null,
-                        borderRadius: BorderRadius.circular(6),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.only(left: 36), // Offset for checkbox
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 12,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      InkWell(
+                        onTap: () {
+                          final statusStr =
+                              job['calculatedPaymentStatus'] ??
+                              (job['paymentStatus'] == 'paid'
+                                  ? "Paid"
+                                  : "Not Paid");
+                          final isPaid =
+                              statusStr == "Paid" || statusStr == "paid";
+                          Get.toNamed(
+                            '/jobs',
+                            arguments: {
+                              'initialTab': isPaid ? 'all' : 'unpaid',
+                              'fromInvoiceHub': true,
+                              'jobId': job['id'],
+                            },
+                          );
+                        },
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
+                            horizontal: 10,
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
-                            color: state.color.withOpacity(0.1),
+                            color: Colors.transparent,
                             borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: state.color.withOpacity(0.3),
-                              width: 0.8,
-                            ),
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              isSyncing
-                                  ? SizedBox(
-                                      width: 10,
-                                      height: 10,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: state.color,
-                                      ),
-                                    )
-                                  : Icon(
-                                      state.icon,
-                                      size: 11,
-                                      color: state.color,
-                                    ),
-                              4.width,
-                              Text(
-                                isSyncing ? "Syncing..." : state.label,
+                          child: Builder(
+                            builder: (context) {
+                              final statusStr =
+                                  job['calculatedPaymentStatus'] ??
+                                  (job['paymentStatus'] == 'paid'
+                                      ? "Paid"
+                                      : "Not Paid");
+                              final isPaid =
+                                  statusStr == "Paid" || statusStr == "paid";
+                              return Text(
+                                isPaid ? "Paid" : "Not Paid",
                                 style: outfitBold(
-                                  fontSize: 10,
-                                  color: state.color,
+                                  fontSize: 12,
+                                  color: isPaid
+                                      ? const Color(0xFF16A34A)
+                                      : theme.subtitleColor,
                                 ),
-                              ),
-                              if (isAttention) ...[
-                                4.width,
-                                Text(
-                                  "(Tap to recover)",
-                                  style: outfitRegular(
-                                    fontSize: 9,
-                                    color: state.color,
-                                  ),
-                                ),
-                              ],
-                            ],
+                              );
+                            },
                           ),
                         ),
-                      );
-                    },
+                      ),
+                      if (controller.isXeroConnected) ...[
+                        8.width,
+                        Flexible(
+                          child: Obx(() {
+                            final invoice = controller.getInvoiceForJob(jobId);
+                            final state = deriveXeroSyncState(
+                              isXeroConnected: controller.isXeroConnected,
+                              autoSync: controller.isXeroAutoSync,
+                              invoice: invoice,
+                            );
+                            final isSyncing = controller.syncingJobIds.contains(
+                              jobId,
+                            );
+                            final isAttention =
+                                state == XeroInvoiceSyncState.needsAttention;
+                            final isRetrying =
+                                state == XeroInvoiceSyncState.retrying;
+
+                            return InkWell(
+                              onTap: (isAttention || isRetrying)
+                                  ? () => controller.retryOrRecoverSync(jobId)
+                                  : null,
+                              borderRadius: BorderRadius.circular(6),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: state.color.withOpacity(0.1),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: state.color.withOpacity(0.3),
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    isSyncing
+                                        ? SizedBox(
+                                            width: 10,
+                                            height: 10,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: state.color,
+                                            ),
+                                          )
+                                        : Icon(
+                                            state.icon,
+                                            size: 11,
+                                            color: state.color,
+                                          ),
+                                    4.width,
+                                    Flexible(
+                                      child: Text(
+                                        isSyncing ? "Syncing..." : state.label,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: outfitBold(
+                                          fontSize: 10,
+                                          color: state.color,
+                                        ),
+                                      ),
+                                    ),
+                                    if (isAttention) ...[
+                                      4.width,
+                                      Flexible(
+                                        child: Text(
+                                          "(Tap to recover)",
+                                          overflow: TextOverflow.ellipsis,
+                                          style: outfitRegular(
+                                            fontSize: 9,
+                                            color: state.color,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            );
+                          }),
+                        ),
+                      ],
+                    ],
+                  ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _iconBtn(
+                        context,
+                        Icons.visibility_rounded,
+                        Colors.white,
+                        const Color(0xFF9333EA),
+                        () => _showPreviewModal(context, job, group),
+                        border: Border.all(color: theme.dividerColor),
+                      ),
+                      8.width,
+                      Obx(() {
+                        final isDownloading =
+                            controller.isGeneratingPdf.value &&
+                            controller.generatingPdfJobId.value == jobId;
+                        return _iconBtn(
+                          context,
+                          Icons.file_download_rounded,
+                          Colors.white,
+                          const Color(0xFF2563EB),
+                          () => controller.generatePDF(job),
+                          border: Border.all(color: theme.dividerColor),
+                          isLoading: isDownloading,
+                        );
+                      }),
+                      8.width,
+                      _iconBtn(
+                        context,
+                        Icons.send_rounded,
+                        Colors.white,
+                        const Color(0xFF111827),
+                        () => _showPreviewModal(
+                          context,
+                          job,
+                          group,
+                          fromPreview: false,
+                        ),
+                        border: Border.all(color: theme.dividerColor),
+                        isSendIcon: true,
+                      ),
+                      8.width,
+                      _iconBtn(
+                        context,
+                        Icons.access_time_rounded,
+                        Colors.white,
+                        const Color(0xFF111827),
+                        () => controller.sendReminder(job),
+                        border: Border.all(color: theme.dividerColor),
+                      ),
+                    ],
                   ),
                 ],
-                const Spacer(),
-                _iconBtn(
-                  context,
-                  Icons.visibility_rounded,
-                  Colors.white,
-                  const Color(0xFF9333EA),
-                  () => _showPreviewModal(context, job, group),
-                  border: Border.all(color: theme.dividerColor),
-                ),
-                8.width,
-                Obx(() {
-                  final isDownloading =
-                      controller.isGeneratingPdf.value &&
-                      controller.generatingPdfJobId.value == jobId;
-                  return _iconBtn(
-                    context,
-                    Icons.file_download_rounded,
-                    Colors.white,
-                    const Color(0xFF2563EB),
-                    () => controller.generatePDF(job),
-                    border: Border.all(color: theme.dividerColor),
-                    isLoading: isDownloading,
-                  );
-                }),
-                8.width,
-                _iconBtn(
-                  context,
-                  Icons.send_rounded,
-                  Colors.white,
-                  const Color(0xFF111827),
-                  () => _showPreviewModal(context, job, group),
-                  border: Border.all(color: theme.dividerColor),
-                  isSendIcon: true,
-                ),
-                8.width,
-                _iconBtn(
-                  context,
-                  Icons.access_time_rounded,
-                  Colors.white,
-                  const Color(0xFF111827),
-                  () => controller.sendReminder(job),
-                  border: Border.all(color: theme.dividerColor),
-                ),
-              ],
+              ),
             ),
           ],
         ),
@@ -1281,8 +1324,9 @@ class InvoiceHubScreen extends GetView<InvoiceHubController> {
   Future<void> _showPreviewModal(
     BuildContext context,
     Map<String, dynamic> job,
-    CustomerJobGroup group,
-  ) async {
+    CustomerJobGroup group, {
+    bool fromPreview = true,
+  }) async {
     // Show loading
     Get.dialog(
       const Center(child: CircularProgressIndicator()),
@@ -1308,11 +1352,11 @@ class InvoiceHubScreen extends GetView<InvoiceHubController> {
         debugPrint("Error fetching fresh job for preview: $e");
       }
 
-      List<Map<String, dynamic>> tasks = controller.getJobTasks(effectiveJob);
-      if (tasks.isEmpty) {
-        final fetched = await controller.fetchTasksForJobs([job['id']]);
-        tasks = controller.getJobTasks(effectiveJob, allFetchedTasks: fetched);
-      }
+      final fetched = await controller.fetchTasksForJobs([job['id']]);
+      final tasks = controller.getJobTasks(
+        effectiveJob,
+        allFetchedTasks: fetched,
+      );
       Get.back(); // close loading
 
       Get.dialog(
@@ -1322,6 +1366,7 @@ class InvoiceHubScreen extends GetView<InvoiceHubController> {
           group: group,
           tenantInfo: controller.tenantInfo,
           controller: controller,
+          fromPreview: fromPreview,
         ),
         useSafeArea: true,
       );
@@ -1368,81 +1413,18 @@ class BulkPreviewDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = ThemeConfig(context);
-    double calculatedSubtotal = 0;
-    double calculatedVat = 0;
+    final figures = hubInvoiceFigures(
+      jobs: [
+        for (final job in jobs) (job: job, tasks: controller.getJobTasks(job)),
+      ],
+      tenantVat: tenantInfo['vatSettings'],
+      persisted: controller.persistedInvoiceFor(jobs),
+    );
+    final double subtotal = figures.subtotal;
+    final double discountAmount = figures.discount;
+    final double vatAmount = figures.vat;
+    final double totalAmount = figures.total;
 
-    for (var job in jobs) {
-      final Map<String, dynamic> snapshot = job['vatSnapshot'] ?? {};
-      final Map<String, dynamic> tenantVat = tenantInfo['vatSettings'] ?? {};
-      final bool vatEnabled =
-          job['vatEnabled'] ??
-          snapshot['enabled'] ??
-          tenantVat['enabled'] ??
-          false;
-      final bool isVatExempt =
-          job['customerVatExempt'] == true || job['vatExempt'] == true;
-      final bool pricesIncludeVAT =
-          job['pricesIncludeVAT'] ??
-          snapshot['pricesIncludeVAT'] ??
-          tenantVat['pricesIncludeVAT'] ??
-          false;
-      final double defaultVatRate =
-          (job['vatRate'] ??
-                  snapshot['defaultRate'] ??
-                  tenantVat['defaultRate'] ??
-                  20.0)
-              .toDouble();
-
-      final List<Map<String, dynamic>> jobTasks = controller.getJobTasks(job);
-      if (jobTasks.isEmpty) {
-        // Fallback if no tasks found
-        final double jobPrice =
-            (job['renderAmount'] ?? job['totalAmount'] ?? job['amount'] ?? 0.0)
-                .toDouble();
-        if (vatEnabled && !isVatExempt) {
-          if (pricesIncludeVAT) {
-            final double net = jobPrice / (1 + defaultVatRate / 100);
-            calculatedVat += (jobPrice - net);
-            calculatedSubtotal += net;
-          } else {
-            calculatedVat += (jobPrice * defaultVatRate / 100);
-            calculatedSubtotal += jobPrice;
-          }
-        } else {
-          calculatedSubtotal += jobPrice;
-        }
-        continue;
-      }
-
-      for (var task in jobTasks) {
-        final double qty = (task['qty'] ?? task['quantity'] ?? 1).toDouble();
-        final double price = (task['price'] ?? 0.0).toDouble();
-        final double lineTotal = qty * price;
-        final double taskRate =
-            (task['vatRate'] ??
-                    task['vat'] ??
-                    task['vat_rate'] ??
-                    defaultVatRate)
-                .toDouble();
-
-        if (vatEnabled && !isVatExempt) {
-          if (pricesIncludeVAT) {
-            final double net = lineTotal / (1 + taskRate / 100);
-            calculatedVat += (lineTotal - net);
-            calculatedSubtotal += net;
-          } else {
-            calculatedVat += (lineTotal * taskRate / 100);
-            calculatedSubtotal += lineTotal;
-          }
-        } else {
-          calculatedSubtotal += lineTotal;
-        }
-      }
-    }
-
-    final double subtotal = calculatedSubtotal;
-    final double vatAmount = calculatedVat;
-    final double totalAmount = subtotal + vatAmount;
     final bool hasVat = vatAmount > 0;
 
     return Dialog(
@@ -1980,6 +1962,25 @@ class BulkPreviewDialog extends StatelessWidget {
                       ),
                     ],
                   ),
+                  if (discountAmount > 0) ...[
+                    4.height,
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          "Discount:",
+                          style: outfitTextStyle(
+                            fontSize: 12,
+                            color: theme.subtitleColor,
+                          ),
+                        ),
+                        Text(
+                          "-${NumberFormat.currency(locale: "en_GB", symbol: "£").format(discountAmount)}",
+                          style: outfitBold(fontSize: 14, color: Colors.red),
+                        ),
+                      ],
+                    ),
+                  ],
                   if (hasVat) ...[
                     4.height,
                     Row(
@@ -2128,6 +2129,9 @@ class InvoicePreviewDialog extends StatelessWidget {
   final Map<String, dynamic> tenantInfo;
   final InvoiceHubController controller;
 
+  /// False when opened by the row's Send button.
+  final bool fromPreview;
+
   const InvoicePreviewDialog({
     super.key,
     required this.job,
@@ -2135,6 +2139,7 @@ class InvoicePreviewDialog extends StatelessWidget {
     required this.group,
     required this.tenantInfo,
     required this.controller,
+    required this.fromPreview,
   });
 
   double _toDouble(dynamic value) {
@@ -2158,7 +2163,8 @@ class InvoicePreviewDialog extends StatelessWidget {
         date = DateTime.fromMillisecondsSinceEpoch(timestamp * 1000);
       }
     } else if (timestamp is Map) {
-      final seconds = timestamp['seconds'] ??
+      final seconds =
+          timestamp['seconds'] ??
           timestamp['_seconds'] ??
           timestamp['secondsSinceEpoch'];
       if (seconds is int) {
@@ -2201,24 +2207,11 @@ class InvoicePreviewDialog extends StatelessWidget {
     final Map<String, dynamic> snapshot = job['vatSnapshot'] ?? {};
     final Map<String, dynamic> tenantVat = tenantInfo['vatSettings'] ?? {};
 
-    final bool tenantVatEnabled =
-        tenantVat['enabled'] == true ||
-        tenantVat['isVatRegistered'] == true ||
-        tenantInfo['isVatRegistered'] == true;
-
     final bool vatEnabled =
-        tenantVatEnabled &&
-        (job['vatEnabled'] ??
-            snapshot['enabled'] ??
-            tenantVat['enabled'] ??
-            false);
+        (job['vatEnabled'] ?? snapshot['enabled'] ?? tenantVat['enabled']) ==
+        true;
     final bool isVatExempt =
         job['customerVatExempt'] == true || job['vatExempt'] == true;
-    final bool pricesIncludeVAT =
-        job['pricesIncludeVAT'] ??
-        snapshot['pricesIncludeVAT'] ??
-        tenantVat['pricesIncludeVAT'] ??
-        false;
     final double defaultVatRate = _toDouble(
       job['vatRate'] ??
           snapshot['defaultRate'] ??
@@ -2226,86 +2219,27 @@ class InvoicePreviewDialog extends StatelessWidget {
           20.0,
     );
 
-    final List<Map<String, dynamic>> effectiveTasks = controller.getJobTasks(
-      job,
-      allFetchedTasks: tasks,
+    final List<Map<String, dynamic>> displayTasks = tasks;
+
+    final figures = hubInvoiceFigures(
+      jobs: [(job: job, tasks: tasks)],
+      tenantVat: tenantVat,
+      persisted: controller.persistedInvoiceFor([job]),
     );
+    final double subtotal = figures.subtotal;
+    final double vatAmount = figures.vat;
+    final double discountAmount = figures.discount;
 
-    final List<Map<String, dynamic>> displayTasks =
-        List<Map<String, dynamic>>.from(effectiveTasks);
-
-    double calculatedSubtotal = 0;
-    double calculatedVat = 0;
-
-    if (effectiveTasks.isEmpty) {
-      final double jobPrice = _toDouble(
-        job['renderAmount'] ?? job['totalAmount'] ?? job['amount'],
-      );
-      if (vatEnabled && !isVatExempt) {
-        if (pricesIncludeVAT) {
-          final double net = jobPrice / (1 + defaultVatRate / 100);
-          calculatedVat += (jobPrice - net);
-          calculatedSubtotal += net;
-        } else {
-          calculatedVat += (jobPrice * defaultVatRate / 100);
-          calculatedSubtotal += jobPrice;
-        }
-      } else {
-        calculatedSubtotal += jobPrice;
-      }
-    } else {
-      for (var task in effectiveTasks) {
-        final double qty = _toDouble(task['qty'] ?? task['quantity'] ?? 1);
-        final double price = _toDouble(task['price']);
-        final double lineTotal = qty * price;
-        final double taskRate = _toDouble(
-          task['vatRate'] ?? task['vat'] ?? task['vat_rate'] ?? defaultVatRate,
-        );
-
-        if (vatEnabled && !isVatExempt) {
-          if (pricesIncludeVAT) {
-            final double net = lineTotal / (1 + taskRate / 100);
-            calculatedVat += (lineTotal - net);
-            calculatedSubtotal += net;
-          } else {
-            calculatedVat += (lineTotal * taskRate / 100);
-            calculatedSubtotal += lineTotal;
-          }
-        } else {
-          calculatedSubtotal += lineTotal;
-        }
-      }
-    }
-
-    final double subtotal = calculatedSubtotal;
-    final double vatAmount = calculatedVat;
-    double totalWithVat = subtotal + vatAmount;
-
-    // --- APPLY DISCOUNT LOGIC ---
     final double discountVal = _toDouble(job['discountValue']);
-    final String discountType = job['discountType'] == 'percent'
-        ? 'percentage'
-        : (job['discountType'] ?? 'fixed');
-
-    double discountAmount = 0.0;
-    if (discountVal > 0) {
-      if (discountType == 'percentage') {
-        discountAmount = totalWithVat * (discountVal / 100);
-      } else {
-        discountAmount = discountVal;
-      }
-      totalWithVat -= discountAmount;
-    }
-    // ----------------------------
+    final String discountType = job['discountType'] == 'fixed'
+        ? 'fixed'
+        : 'percentage';
 
     final String vatRateLabel = isVatExempt
         ? "Exempt"
         : "${defaultVatRate.toStringAsFixed(0)}%";
-    final double amountPaid = _toDouble(job['paidAmount']);
-    final double remainingAmount = (totalWithVat - amountPaid).clamp(
-      0,
-      double.infinity,
-    );
+    final double amountPaid = figures.paid;
+    final double remainingAmount = figures.due;
     final bool invoiceSent = job['invoiceSent'] == true;
 
     return Dialog(
@@ -3262,10 +3196,8 @@ class InvoicePreviewDialog extends StatelessWidget {
                           customerName: group.customerName,
                           customerEmail: group.email,
                           customerPhone: group.phone,
-                          amount: _toDouble(
-                            job['renderAmount'] ?? job['totalAmount'],
-                          ),
                           jobTitle: job['title'] ?? "",
+                          fromPreview: fromPreview,
                         );
                       },
                       icon: const Icon(

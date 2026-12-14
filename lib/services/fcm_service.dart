@@ -266,7 +266,12 @@ class FCMService with WidgetsBindingObserver {
       if (role == 'employee') {
         Get.toNamed(Routes.employeeJobDetail, arguments: jobId);
       } else {
-        Get.toNamed(Routes.jobDetails, arguments: jobId);
+        Get.toNamed(
+          Routes.jobDetails,
+          arguments: type == 'payment_verification_required'
+              ? {'jobId': jobId, 'tab': 'Payment'}
+              : jobId,
+        );
       }
       return;
     }

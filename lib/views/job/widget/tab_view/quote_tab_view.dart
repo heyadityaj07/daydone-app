@@ -7,6 +7,8 @@ import 'package:day_done/controller/owner/job/job_details_controller.dart';
 import 'package:day_done/controller/owner/settings/settings_controller.dart';
 import 'package:day_done/extenstion/size_box.dart';
 import 'package:day_done/model/home_job_model.dart';
+import 'package:day_done/model/payment_setup.dart';
+import 'package:day_done/widget/payment_setup_note.dart';
 import 'package:day_done/views/job/widget/tab_view/inline_quote_editor.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -531,63 +533,23 @@ class QuoteTabView extends StatelessWidget {
                       ),
                       16.height,
                       Obx(() {
+                        // Same rule as web: a downloadable quote needs a named,
+                        // priced line item (a £0 price counts) and saved changes.
+                        final hasDownloadableQuote = c.jobTasks.any((t) {
+                          final qty =
+                              double.tryParse('${t['quantity'] ?? 1}') ?? 0;
+                          return '${t['name'] ?? ''}'.trim().isNotEmpty &&
+                              qty > 0 &&
+                              '${t['price'] ?? ''}'.trim().isNotEmpty;
+                        });
                         final downloadDisabled =
                             c.isDownloadingQuote.value ||
                             c.hasUnsavedChanges.value ||
-                            c.jobTasks.isEmpty;
-                        final sendDisabled =
-                            c.isSendingQuote.value ||
-                            c.isSavingChanges.value ||
-                            c.jobTasks.isEmpty ||
-                            c.jobData.value?.status == 'completed' ||
-                            c.jobData.value?.status == 'cancelled';
+                            !hasDownloadableQuote;
 
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            ElevatedButton.icon(
-                              onPressed: sendDisabled
-                                  ? null
-                                  : () => c.sendQuotation(),
-                              icon: c.isSendingQuote.value
-                                  ? const SizedBox(
-                                      width: 14,
-                                      height: 14,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: Colors.white,
-                                      ),
-                                    )
-                                  : const Icon(
-                                      Icons.send_rounded,
-                                      size: 16,
-                                      color: Colors.white,
-                                    ),
-                              label: Text(
-                                c.isSendingQuote.value
-                                    ? 'Sending Quote...'
-                                    : 'Send Quote to Customer',
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white,
-                                ),
-                              ),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF2563EB),
-                                disabledBackgroundColor: const Color(
-                                  0xFF2563EB,
-                                ).withValues(alpha: 0.5),
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 12,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                elevation: 0,
-                              ),
-                            ),
-                            10.height,
                             OutlinedButton.icon(
                               onPressed: downloadDisabled
                                   ? null
@@ -685,10 +647,11 @@ class QuoteTabView extends StatelessWidget {
                     children: [
                       LayoutBuilder(
                         builder: (context, constraints) {
+                          // Resend only once sent; hasQuote just means a
+                          // quotation exists.
                           final isWaiting =
                               job.status.toLowerCase() == 'waiting' ||
-                              c.quotationSent.value ||
-                              job.hasQuote == true;
+                              c.quotationSent.value;
 
                           // If NOT waiting (single button) and enough width available, show side-by-side like Web!
                           // If waiting (two buttons) or narrow screen, stack vertically with Wrap to prevent any overflow.
@@ -1202,36 +1165,45 @@ class QuoteTabView extends StatelessWidget {
               fontWeight: FontWeight.w500,
             ),
           ),
+          if (needsPaymentSetup(c.tenantData)) ...[
+            6.height,
+            PaymentSetupNote(onReturn: c.reloadTenant),
+          ],
           8.height,
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: allowedMethods.map((method) {
-              final label = c.getPaymentMethodLabel(method);
-              return Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: (isDark ? const Color(0xFF22C55E) : Colors.green)
-                      .withValues(alpha: isDark ? 0.15 : 0.05),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                    color: (isDark ? const Color(0xFF22C55E) : Colors.green)
-                        .withValues(alpha: isDark ? 0.35 : 0.2),
-                  ),
-                ),
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: isDark ? const Color(0xFF4ADE80) : Colors.green,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              );
-            }).toList(),
+            children: allowedMethods
+                .where((method) {
+                  return isPaymentMethodAvailable(c.tenantData, method);
+                })
+                .map((method) {
+                  final label = c.getPaymentMethodLabel(method);
+                  return Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: (isDark ? const Color(0xFF22C55E) : Colors.green)
+                          .withValues(alpha: isDark ? 0.15 : 0.05),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: (isDark ? const Color(0xFF22C55E) : Colors.green)
+                            .withValues(alpha: isDark ? 0.35 : 0.2),
+                      ),
+                    ),
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: isDark ? const Color(0xFF4ADE80) : Colors.green,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  );
+                })
+                .toList(),
           ),
         ],
       ),
@@ -1477,6 +1449,10 @@ class QuoteTabView extends StatelessWidget {
                   ].map((method) {
                     final methodId = method['id']!;
                     final isChecked = selectedMethods.contains(methodId);
+                    final isAvailable = isPaymentMethodAvailable(
+                      c.tenantData,
+                      methodId,
+                    );
                     return CheckboxListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
@@ -1484,20 +1460,33 @@ class QuoteTabView extends StatelessWidget {
                         method['label']!,
                         style: TextStyle(
                           fontSize: 14,
-                          color: theme.MprimaryText,
+                          color: isAvailable
+                              ? theme.MprimaryText
+                              : theme.MsecondaryText,
                         ),
                       ),
+                      subtitle: isAvailable
+                          ? null
+                          : Text(
+                              'Not set up',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: theme.MsecondaryText,
+                              ),
+                            ),
                       value: isChecked,
                       activeColor: quotePrimaryColor,
-                      onChanged: (val) {
-                        setDialogState(() {
-                          if (val == true) {
-                            selectedMethods.add(methodId);
-                          } else {
-                            selectedMethods.remove(methodId);
-                          }
-                        });
-                      },
+                      onChanged: !isAvailable
+                          ? null
+                          : (val) {
+                              setDialogState(() {
+                                if (val == true) {
+                                  selectedMethods.add(methodId);
+                                } else {
+                                  selectedMethods.remove(methodId);
+                                }
+                              });
+                            },
                     );
                   }),
                   20.height,
@@ -1570,7 +1559,10 @@ class QuoteTabView extends StatelessWidget {
             : (job.totalAmount > 0 ? job.totalAmount : tasksSum));
 
     String currentType = job.discountType == 'fixed' ? 'fixed' : 'percent';
-    double maxLimit = currentType == 'percent' ? 100.0 : rawTotal;
+    // A fixed discount comes off the prices as entered, so that is its limit.
+    double maxLimit = currentType == 'percent'
+        ? 100.0
+        : (activeTasks.isNotEmpty ? tasksSum : rawTotal);
 
     return Container(
       width: double.infinity,
@@ -2007,9 +1999,11 @@ class QuoteTabView extends StatelessWidget {
                   ).format(verifiedDate ?? date!)
                 : null;
 
+            // The backend finds the payment by its real receipt number, which
+            // it writes once the receipt has been sent.
             final bool canResendReceipt =
                 (status == 'verified' || status == 'succeeded') &&
-                receiptNumber.isNotEmpty;
+                (record['receiptNumber']?.toString().isNotEmpty ?? false);
 
             return Container(
               margin: const EdgeInsets.only(bottom: 12),

@@ -1,3 +1,4 @@
+import 'package:day_done/configure/payment_status_color.dart';
 import 'package:day_done/configure/app_style.dart';
 import 'package:day_done/configure/color.dart';
 import 'package:day_done/configure/theme_helper.dart';
@@ -160,6 +161,11 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
       }
     }
 
+    final args = Get.arguments;
+    if (args is Map && args['tab'] is String) {
+      controller.selectedTab.value = args['tab'] as String;
+    }
+
     if (id != null) {
       controller.fetchJobDetails(id);
     }
@@ -206,25 +212,7 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
     return true;
   }
 
-  Color _paymentColor(String status) {
-    switch (status.toLowerCase()) {
-      case 'paid':
-      case 'verified':
-      case 'succeeded':
-        return const Color(0xFF16A34A);
-      case 'partial':
-        return Colors.orange;
-      case 'overdue':
-      case 'rejected':
-        return Colors.red.shade700;
-      case 'refunded':
-        return Colors.purple;
-      case 'pending':
-      case 'unpaid':
-      default:
-        return Colors.red;
-    }
-  }
+  Color _paymentColor(String status) => paymentStatusColor(status);
 
   Color _statusColor(String status) {
     switch (status.toLowerCase()) {
@@ -901,15 +889,15 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
                                                   if (!job.isSiteVisit &&
                                                       job
                                                           .paymentStatus
-                                                          .isNotEmpty &&
-                                                      job.paymentStatus
-                                                              .toLowerCase() !=
-                                                          'unpaid' &&
-                                                      job.paymentStatus
-                                                              .toLowerCase() !=
-                                                          'pending')
+                                                          .isNotEmpty)
                                                     _pill(
-                                                      _cap(job.paymentStatus),
+                                                      _cap(
+                                                        job.displayPaymentStatus
+                                                            .replaceAll(
+                                                              '_',
+                                                              ' ',
+                                                            ),
+                                                      ),
                                                       _paymentColor(
                                                         job.paymentStatus,
                                                       ),
@@ -1032,12 +1020,7 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
                                       ),
                                     ),
                                   ] else ...[
-                                    if (job.status.toLowerCase() !=
-                                            'completed' &&
-                                        job.status.toLowerCase() !=
-                                            'complete' &&
-                                        job.status.toLowerCase() !=
-                                            'cancelled') ...[
+                                    if (job.status.toLowerCase() == 'created') ...[
                                       ElevatedButton.icon(
                                         key:
                                             (Get.isRegistered<
@@ -1214,12 +1197,7 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
                                         ),
                                       ),
                                     ] else ...[
-                                      if (job.status.toLowerCase() !=
-                                              'completed' &&
-                                          job.status.toLowerCase() !=
-                                              'complete' &&
-                                          job.status.toLowerCase() !=
-                                              'cancelled') ...[
+                                      if (job.status.toLowerCase() == 'created') ...[
                                         Expanded(
                                           child: SizedBox(
                                             height: 38,
@@ -1272,49 +1250,48 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
                                         ),
                                         if (AppPreferences.getRole() == 'owner')
                                           const SizedBox(width: 8),
-                                      ] else if (AppPreferences.getRole() ==
-                                          'owner') ...[
-                                        const Spacer(),
                                       ],
                                       if (AppPreferences.getRole() == 'owner')
-                                        InkWell(
-                                          onTap: () {
-                                            controller.deleteJob(job);
-                                          },
-                                          borderRadius: BorderRadius.circular(
-                                            8,
-                                          ),
-                                          child: Container(
-                                            height: 38,
-                                            alignment: Alignment.center,
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 12,
-                                              vertical: 0,
+                                        Expanded(
+                                          child: InkWell(
+                                            onTap: () {
+                                              controller.deleteJob(job);
+                                            },
+                                            borderRadius: BorderRadius.circular(
+                                              8,
                                             ),
-                                            decoration: BoxDecoration(
-                                              color: theme.isDarkMode
-                                                  ? const Color(
-                                                      0xFF7F1D1D,
-                                                    ).withValues(alpha: 0.25)
-                                                  : const Color(0xFFFEF2F2),
-                                              borderRadius:
-                                                  BorderRadius.circular(8),
-                                              border: Border.all(
+                                            child: Container(
+                                              height: 38,
+                                              alignment: Alignment.center,
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 12,
+                                                vertical: 0,
+                                              ),
+                                              decoration: BoxDecoration(
                                                 color: theme.isDarkMode
                                                     ? const Color(
-                                                        0xFF991B1B,
-                                                      ).withValues(alpha: 0.6)
-                                                    : const Color(0xFFFCA5A5),
+                                                        0xFF7F1D1D,
+                                                      ).withValues(alpha: 0.25)
+                                                    : const Color(0xFFFEF2F2),
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                                border: Border.all(
+                                                  color: theme.isDarkMode
+                                                      ? const Color(
+                                                          0xFF991B1B,
+                                                        ).withValues(alpha: 0.6)
+                                                      : const Color(0xFFFCA5A5),
+                                                ),
                                               ),
-                                            ),
-                                            child: Text(
-                                              "Delete Job Card",
-                                              style: TextStyle(
-                                                color: theme.isDarkMode
-                                                    ? const Color(0xFFFCA5A5)
-                                                    : const Color(0xFFDC2626),
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.bold,
+                                              child: Text(
+                                                "Delete Job Card",
+                                                style: TextStyle(
+                                                  color: theme.isDarkMode
+                                                      ? const Color(0xFFFCA5A5)
+                                                      : const Color(0xFFDC2626),
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
                                               ),
                                             ),
                                           ),
@@ -1573,10 +1550,9 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
         return Obx(() {
           final status = (controller.jobData.value?.status ?? 'created')
               .toLowerCase();
+          // hasQuote only means a quotation exists, not that it was sent.
           final bool isQuoteAlreadySent =
-              status == 'waiting' ||
-              controller.jobData.value?.hasQuote == true ||
-              controller.quotationSent.value;
+              status == 'waiting' || controller.quotationSent.value;
           final bool isQuoteSendDisabled =
               status == 'scheduled' ||
               status == 'completed' ||

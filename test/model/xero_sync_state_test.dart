@@ -199,4 +199,107 @@ void main() {
       );
     });
   });
+
+  group('payment push badge', () {
+    test('only a push in progress reads as syncing', () {
+      expect(xeroPaymentSyncBadge('syncing'), XeroPaymentSyncBadge.syncing);
+      expect(xeroPaymentSyncBadge('synced'), XeroPaymentSyncBadge.synced);
+    });
+
+    test('stopped pushes are not shown as still syncing', () {
+      expect(
+        xeroPaymentSyncBadge('awaiting_configuration'),
+        XeroPaymentSyncBadge.setupNeeded,
+      );
+      for (final status in [
+        'resolution_required',
+        'overpayment_not_supported',
+        'idempotency_window_expired',
+      ]) {
+        expect(
+          xeroPaymentSyncBadge(status),
+          XeroPaymentSyncBadge.needsAttention,
+        );
+      }
+    });
+
+    test('payments that never touched Xero have no badge', () {
+      expect(xeroPaymentSyncBadge(null), isNull);
+      expect(xeroPaymentSyncBadge(''), isNull);
+    });
+  });
+
+  group('job status follows the web', () {
+    InvoiceDocumentModel doc(
+      String type, {
+      String number = 'INV-1',
+      bool synced = false,
+    }) => InvoiceDocumentModel.fromMap({
+      'jobId': 'job',
+      'invoiceType': type,
+      'invoiceNumber': number,
+      if (synced)
+        'accountingSync': {
+          'provider': 'xero',
+          'status': 'synced',
+          'synced': true,
+          'xeroInvoiceId': 'x-$type',
+        },
+    }, id: 'job_$type');
+
+    const jobRecord = {'provider': 'xero', 'synced': true, 'invoiceId': 'x-1'};
+
+    test('an unnumbered draft keeps the job unsynced', () {
+      final invoices = [doc('deposit', synced: true), doc('final', number: '')];
+      expect(isXeroJobSynced(invoices, jobRecord), isFalse);
+      expect(isXeroJobSynced([doc('deposit', synced: true)], null), isTrue);
+    });
+
+    test('without invoices only a complete Xero record counts', () {
+      expect(isXeroJobSynced(const [], jobRecord), isTrue);
+      expect(
+        isXeroJobSynced(const [], {...jobRecord, 'provider': 'quickbooks'}),
+        isFalse,
+      );
+      expect(isXeroJobSynced(const [], {'synced': true}), isFalse);
+      expect(isXeroJobSynced(const [], null), isFalse);
+    });
+
+    test('an older document with no stored type defers to the job record', () {
+      final old = InvoiceDocumentModel.fromMap({
+        'jobId': 'job',
+        'invoiceNumber': 'INV-0',
+      }, id: 'job');
+      expect(isXeroJobSynced([old], jobRecord), isTrue);
+    });
+
+    test('a numbered invoice can be synced from any job status', () {
+      expect(canManuallySyncXeroJob('cancelled', [doc('deposit')]), isTrue);
+      expect(canManuallySyncXeroJob('scheduled', [doc('deposit')]), isTrue);
+      expect(
+        canManuallySyncXeroJob('scheduled', [doc('deposit', number: '')]),
+        isFalse,
+      );
+      expect(canManuallySyncXeroJob('completed', const []), isTrue);
+    });
+
+    test('bulk takes unsynced jobs but never an uncompleted cancelled one', () {
+      expect(isXeroJobBulkSyncable('completed', const [], null), isTrue);
+      expect(isXeroJobBulkSyncable('completed', const [], jobRecord), isFalse);
+      expect(
+        isXeroJobBulkSyncable('scheduled', [doc('deposit')], null),
+        isTrue,
+      );
+      expect(
+        isXeroJobBulkSyncable('cancelled', [doc('deposit')], null),
+        isFalse,
+      );
+      expect(
+        isXeroJobBulkSyncable('scheduled', [
+          doc('deposit', synced: true),
+        ], null),
+        isFalse,
+      );
+    });
+  });
 }
