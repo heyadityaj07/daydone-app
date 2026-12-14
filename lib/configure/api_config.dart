@@ -1,8 +1,8 @@
 class ApiConfig {
-  // static const String baseUrl =
-  //     'https://us-central1-daydone-83ae0.cloudfunctions.net';
   static const String baseUrl =
-      'https://us-central1-daydone-testing.cloudfunctions.net';
+      'https://us-central1-daydone-83ae0.cloudfunctions.net';
+  // static const String baseUrl =
+  //     'https://us-central1-daydone-testing.cloudfunctions.net';
   static String get webUrl => baseUrl.contains('testing')
       // ? 'https://daydone-testing.web.app/'
       ? "https://daydonestaging.vercel.app/"

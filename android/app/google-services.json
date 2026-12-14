@@ -1,13 +1,13 @@
 {
   "project_info": {
-    "project_number": "475754202773",
-    "project_id": "daydone-testing",
-    "storage_bucket": "daydone-testing.firebasestorage.app"
+    "project_number": "265189126236",
+    "project_id": "daydone-83ae0",
+    "storage_bucket": "daydone-83ae0.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:475754202773:android:ad9a227bf1bfc48bce3d9c",
+        "mobilesdk_app_id": "1:265189126236:android:85f447e40e14cb1b98b699",
         "android_client_info": {
           "package_name": "com.daydone.app"
         }
@@ -15,7 +15,26 @@
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyAoSp0yhkFqMo397wC-UfPVdXrNxkZep60"
+          "current_key": "AIzaSyAJVjL7NipCSkIS9tSSKsipaCyL0b7_d3U"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:265189126236:android:6f391607e98a564398b699",
+        "android_client_info": {
+          "package_name": "com.example.day_done"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAJVjL7NipCSkIS9tSSKsipaCyL0b7_d3U"
         }
       ],
       "services": {
