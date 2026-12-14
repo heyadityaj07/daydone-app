@@ -3,6 +3,8 @@ import 'package:day_done/configure/color.dart';
 import 'package:day_done/configure/theme_helper.dart';
 import 'package:day_done/controller/interactive_tour_controller.dart';
 import 'package:day_done/controller/owner/job/job_details_controller.dart';
+import 'package:day_done/offlinedata/sharepreferencedata.dart';
+import 'package:day_done/views/job/widget/tab_view/audit_tab_view.dart';
 import 'package:day_done/views/job/widget/tab_view/details_tab_view.dart';
 import 'package:day_done/views/job/widget/tab_view/documents_tab_view.dart';
 import 'package:day_done/views/job/widget/tab_view/expenses_tab_view.dart';
@@ -95,6 +97,14 @@ class DetailsTabBar extends StatelessWidget {
               tabs.add('Waste Management');
             }
             tabs.add('Expenses');
+            // Last and read-only: published Job Cards, never employees.
+            final role = AppPreferences.getRole()?.toLowerCase();
+            final job = controller.jobData.value;
+            if ((role == 'owner' || role == 'manager') &&
+                job != null &&
+                !controller.isLegacyDraft) {
+              tabs.add('Audit');
+            }
           }
 
           if (!tabs.contains(controller.selectedTab.value)) {
@@ -343,6 +353,10 @@ class DetailsTabBar extends StatelessWidget {
                 return const WasteManagementTabView();
               case 'Expenses':
                 return const ExpensesTabView();
+              case 'Audit':
+                final jobId = controller.jobData.value?.id;
+                if (jobId == null) return const SizedBox.shrink();
+                return AuditTabView(key: ValueKey(jobId), jobId: jobId);
               default:
                 return _buildPlaceholderTab(activeTab, theme);
             }
