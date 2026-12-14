@@ -59,6 +59,24 @@ void main() {
     });
   });
 
+  group('retrying a manual payment', () {
+    test('does not add one that was already saved', () {
+      final saved = record('manual_1', 600, 'succeeded');
+      final result = addPaymentOnce(job([xero, saved]), saved);
+      expect(result['paymentRecords'], hasLength(2));
+      expect(result['amountPaid'], 1000);
+      expect(result['paymentStatus'], 'paid');
+    });
+
+    test('adds one that was not saved', () {
+      final result = addPaymentOnce(
+        job([xero]),
+        record('manual_1', 100, 'succeeded'),
+      );
+      expect(result['amountPaid'], 500);
+    });
+  });
+
   group('verifying a payment', () {
     test('rejecting one leaves the job part paid by the others', () {
       final result = decide(job([xero, pending]), 1);

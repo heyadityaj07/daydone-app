@@ -3793,7 +3793,7 @@ class JobDetailsController extends GetxController {
       final fields = await updateJobPayments(
         _db,
         job.id,
-        (current) => addPayment(current, record),
+        (current) => addPaymentOnce(current, record),
         tenantId: effectiveTenantId,
       );
 
@@ -3818,7 +3818,9 @@ class JobDetailsController extends GetxController {
     } catch (e) {
       AppSnackbar().show(
         title: 'Error',
-        message: 'Failed to record payment: $e',
+        message: e is FirebaseException && e.code == 'unavailable'
+            ? 'Could not reach the server. Check your connection and the payment history before trying again.'
+            : 'Failed to record payment: $e',
         type: SnackType.error,
       );
     }

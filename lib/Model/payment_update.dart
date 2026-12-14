@@ -63,6 +63,19 @@ Map<String, dynamic> addPayment(
   return _paymentFields(job, [...records, record]);
 }
 
+/// [addPayment] that is safe to repeat: if an earlier attempt saved the record
+/// but its reply was lost, it is not added or refused a second time.
+Map<String, dynamic> addPaymentOnce(
+  Map<String, dynamic> job,
+  Map<String, dynamic> record,
+) {
+  final records = _records(job);
+  final id = record['paymentRecordId'];
+  return records.whereType<Map>().any((r) => r['paymentRecordId'] == id)
+      ? _paymentFields(job, records)
+      : addPayment(job, record);
+}
+
 /// The position of the pending payment [target] refers to, or -1.
 int findPendingPayment(List<dynamic> records, Map<String, dynamic> target) {
   final id = target['paymentRecordId']?.toString() ?? '';

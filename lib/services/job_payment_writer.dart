@@ -9,7 +9,7 @@ Future<Map<String, dynamic>> updateJobPayments(
   String tenantId = '',
 }) {
   final ref = db.collection('jobs').doc(jobId);
-  return db.runTransaction((transaction) async {
+  Future<Map<String, dynamic>> attempt() => db.runTransaction((transaction) async {
     final job = (await transaction.get(ref)).data();
     if (job == null) throw PaymentUpdateException('Job not found');
     if (tenantId.isNotEmpty && job['tenantId'] != tenantId) {
@@ -22,4 +22,18 @@ Future<Map<String, dynamic>> updateJobPayments(
     });
     return fields;
   });
+  return _retryWhenUnavailable(attempt);
+}
+
+/// A network switch can drop the connection mid-transaction, which fails it
+/// with `unavailable`. Try again before reporting that to the user.
+Future<T> _retryWhenUnavailable<T>(Future<T> Function() run) async {
+  for (var tries = 1; ; tries++) {
+    try {
+      return await run();
+    } on FirebaseException catch (e) {
+      if (e.code != 'unavailable' || tries == 3) rethrow;
+      await Future<void>.delayed(Duration(seconds: tries));
+    }
+  }
 }
