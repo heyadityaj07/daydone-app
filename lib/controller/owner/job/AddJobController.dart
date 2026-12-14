@@ -1,3 +1,4 @@
+import 'package:day_done/model/schedule_clash.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -198,6 +199,7 @@ class AddJobController extends GetxController {
   var scheduledDate = Rxn<DateTime>();
   var scheduledEndDate = Rxn<DateTime>();
   var scheduledTime = Rxn<TimeOfDay>();
+  var scheduledEndTime = Rxn<TimeOfDay>();
   var noDateRequired = false.obs;
   var noTimeRequired = false.obs;
 
@@ -588,6 +590,7 @@ class AddJobController extends GetxController {
     noDateRequired.value = false;
     scheduledDate.value = null;
     scheduledTime.value = null;
+    scheduledEndTime.value = null;
     noTimeRequired.value = false;
 
     flexibleDateEnabled.value = false;
@@ -1702,6 +1705,15 @@ class AddJobController extends GetxController {
       }
     }
 
+    if (_finishBeforeStart()) {
+      AppSnackbar().show(
+        title: "Error",
+        message: "Finish Time must be after Scheduled Time",
+        type: SnackType.error,
+      );
+      return false;
+    }
+
     // Check site visit conflict
     if (scheduledDate.value != null &&
         scheduledTime.value != null &&
@@ -2723,6 +2735,10 @@ class AddJobController extends GetxController {
         );
       }
     }
+    final finish = minutesOfDay(data['scheduledEndTime']);
+    scheduledEndTime.value = finish == null
+        ? null
+        : TimeOfDay(hour: finish ~/ 60, minute: finish % 60);
     noTimeRequired.value = data['noTimeRequired'] ?? false;
 
     // Recurring
@@ -3095,6 +3111,20 @@ class AddJobController extends GetxController {
     calculateTotals();
   }
 
+  /// A finish time only has to follow the start time on a single-day job.
+  bool _finishBeforeStart() {
+    final start = scheduledTime.value;
+    final end = scheduledEndTime.value;
+    final endDate = scheduledEndDate.value;
+    if (noTimeRequired.value || start == null || end == null) return false;
+    if (endDate != null &&
+        scheduledDate.value != null &&
+        !DateUtils.isSameDay(endDate, scheduledDate.value)) {
+      return false;
+    }
+    return end.hour * 60 + end.minute <= start.hour * 60 + start.minute;
+  }
+
   // ─────────────────────────────────────────
   //  PREPARE DATA HELPER
   // ─────────────────────────────────────────
@@ -3178,6 +3208,12 @@ class AddJobController extends GetxController {
       'scheduledTime': scheduledTime.value != null && !noTimeRequired.value
           ? '${scheduledTime.value!.hour.toString().padLeft(2, '0')}:${scheduledTime.value!.minute.toString().padLeft(2, '0')}'
           : "N/A",
+      if (scheduledDate.value != null &&
+          scheduledTime.value != null &&
+          scheduledEndTime.value != null &&
+          !noTimeRequired.value)
+        'scheduledEndTime':
+            '${scheduledEndTime.value!.hour.toString().padLeft(2, '0')}:${scheduledEndTime.value!.minute.toString().padLeft(2, '0')}',
       // A date with no time is "any time"; web reads this flag, not "N/A".
       'noTimeRequired':
           noTimeRequired.value ||

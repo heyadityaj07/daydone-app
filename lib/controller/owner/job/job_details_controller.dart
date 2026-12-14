@@ -1,3 +1,4 @@
+import 'package:day_done/model/schedule_clash.dart';
 import 'package:day_done/configure/payment_status_color.dart';
 import 'package:day_done/model/money.dart';
 import 'package:day_done/model/task_order.dart';
@@ -243,10 +244,29 @@ class JobDetailsController extends GetxController {
         }
       }
 
+      final finish = minutesOfDay(currentJob.scheduledEndTime);
+      if ((_unsavedFields.containsKey('scheduledAt') ||
+              _unsavedFields.containsKey('scheduledEndTime') ||
+              _unsavedFields.containsKey('endDate')) &&
+          !currentJob.noTimeRequired &&
+          finish != null &&
+          scheduledAt != null &&
+          (scheduledEnd == null ||
+              DateUtils.isSameDay(scheduledAt, scheduledEnd)) &&
+          finish <= scheduledAt.hour * 60 + scheduledAt.minute) {
+        AppSnackbar().show(
+          title: "Error",
+          message: "Finish Time must be after Scheduled Time",
+          type: SnackType.error,
+        );
+        return false;
+      }
+
       // ── Holiday / scheduling conflict check ──────────────────────────
       // Run when the date or assigned employees have been changed
       if (!skipConflictCheck &&
           (_unsavedFields.containsKey('scheduledAt') ||
+              _unsavedFields.containsKey('scheduledEndTime') ||
               _unsavedFields.containsKey('assignedEmployees')) &&
           !currentJob.noDateRequired &&
           currentJob.scheduledAt != null &&
@@ -5949,7 +5969,6 @@ class JobDetailsController extends GetxController {
   ) async {
     if (job.noDateRequired || job.scheduledAt == null) return [];
     final date = job.scheduledAt!;
-    final dateStr = DateFormat('yyyy-MM-dd').format(date);
     final employeeIds =
         job.assignedEmployees?.map((e) => e.toString()).toList() ?? [];
     if (employeeIds.isEmpty) return [];
@@ -6000,54 +6019,59 @@ class JobDetailsController extends GetxController {
       }
     }
 
-    // 2. Check overlapping jobs (same date, same employee)
+    // 2. Check the same employee's jobs for overlapping days and times
     final existingJobsSnap = await _db
         .collection('jobs')
-        .where('scheduledDate', isEqualTo: dateStr)
-        .where('status', whereIn: ['scheduled', 'completed', 'in_progress'])
+        .where('tenantId', isEqualTo: job.tenantId)
+        .where('status', whereIn: ['scheduled', 'in_progress', 'waiting'])
         .get();
+    final candidate = _scheduleOf(job);
 
     for (var doc in existingJobsSnap.docs) {
       if (doc.id == job.id) continue;
       final data = doc.data();
-      final assigned = data['assignedEmployees'] as List<dynamic>?;
-      if (assigned != null && assigned.isNotEmpty) {
-        bool hasOverlap = false;
-        String overlappingEmployee = "Employee";
-        for (var emp in assigned) {
-          String? empId;
-          if (emp is String) {
-            empId = emp;
-          } else if (emp is Map) {
-            empId = emp['employeeId']?.toString() ?? emp['id']?.toString();
-          }
-
-          if (empId != null && employeeIds.contains(empId)) {
-            hasOverlap = true;
-            final empData = employees.firstWhereOrNull((e) => e['id'] == empId);
-            overlappingEmployee =
-                (empData?['fullName'] ?? empData?['name'] ?? 'Employee')
-                    .toString();
-            break;
-          }
-        }
-
-        if (hasOverlap) {
-          final ref =
-              data['jobReference']?.toString() ??
-              data['worksOrder']?.toString() ??
-              'Job';
-          final tStr = data['scheduledTime']?.toString() ?? 'Any time';
-          conflicts.add({
-            'reference': 'Conflict with $ref ($overlappingEmployee)',
-            'date': '$dateStr at $tStr',
-          });
+      if (data['noDateRequired'] == true) continue;
+      final assigned = data['assignedEmployees'] as List<dynamic>? ?? const [];
+      String? sharedId;
+      for (var emp in assigned) {
+        final empId = emp is Map
+            ? (emp['employeeId'] ?? emp['id'])?.toString()
+            : emp?.toString();
+        if (empId != null && employeeIds.contains(empId)) {
+          sharedId = empId;
+          break;
         }
       }
+      if (sharedId == null || !jobsClash(candidate, data)) continue;
+
+      final empData = employees.firstWhereOrNull((e) => e['id'] == sharedId);
+      final name = (empData?['fullName'] ?? empData?['name'] ?? 'Employee')
+          .toString();
+      final ref =
+          data['jobReference']?.toString() ??
+          data['worksOrder']?.toString() ??
+          'Job';
+      final day = (data['scheduledAt'] as Timestamp?)?.toDate() ?? date;
+      final start = startTimeOf(data);
+      final finish = finishTimeOf(data);
+      conflicts.add({
+        'reference': 'Conflict with $ref ($name)',
+        'date':
+            '${DateFormat('dd/MM/yyyy').format(day)} at ${start ?? 'Any time'}${finish == null ? '' : '–$finish'}',
+      });
     }
 
     return conflicts;
   }
+
+  /// The fields of [job] the clash rules read.
+  Map<String, dynamic> _scheduleOf(HomeJobModel job) => {
+    'scheduledAt': job.scheduledAt,
+    'scheduledEndAt': job.endDate,
+    'scheduledTime': job.scheduledTime,
+    'scheduledEndTime': job.scheduledEndTime,
+    'noTimeRequired': job.noTimeRequired,
+  };
 
   Future<bool?> _showSchedulingConflictsDialog(
     BuildContext context,
