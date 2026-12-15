@@ -314,7 +314,7 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
                       final job = controller.jobData.value;
                       final isWide = MediaQuery.of(context).size.width >= 720;
                       return Container(
-                        padding: const EdgeInsets.fromLTRB(4, 4, 12, 4),
+                        padding: const EdgeInsets.fromLTRB(4, 6, 12, 14),
                         decoration: BoxDecoration(
                           color: theme.McardBackground,
                           border: Border(
@@ -370,7 +370,7 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
                                               crossAxisAlignment:
                                                   WrapCrossAlignment.center,
                                               spacing: 8,
-                                              runSpacing: 8,
+                                              runSpacing: 10,
                                               children: [
                                                 Container(
                                                   margin: const EdgeInsets.only(
@@ -911,7 +911,7 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
                                             if (job
                                                 .customerName
                                                 .isNotEmpty) ...[
-                                              const SizedBox(height: 3),
+                                              const SizedBox(height: 10),
                                               Row(
                                                 mainAxisSize: MainAxisSize.min,
                                                 children: [
@@ -1107,7 +1107,7 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
                             if (!isWide && job != null) ...[
                               Padding(
                                 padding: const EdgeInsets.only(
-                                  top: 6.0,
+                                  top: 14.0,
                                   left: 4.0,
                                   right: 4.0,
                                 ),
@@ -1305,6 +1305,24 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
                         ),
                       );
                     }),
+                  ),
+                ),
+
+                // Soft fade under the header so it reads as separate from the
+                // content below (the card and page colours are very close).
+                Container(
+                  height: 8,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.black.withValues(
+                          alpha: theme.isDarkMode ? 0.35 : 0.07,
+                        ),
+                        Colors.transparent,
+                      ],
+                    ),
                   ),
                 ),
 

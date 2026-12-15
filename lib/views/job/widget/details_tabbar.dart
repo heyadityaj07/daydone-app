@@ -138,7 +138,7 @@ class DetailsTabBar extends StatelessWidget {
           return Container(
             color: theme.MprimaryBackground,
             width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(

@@ -97,7 +97,7 @@ class JobActivityView {
         ? null
         : _channels[event['channel']];
     final amount = isPayment || type.endsWith('_invoice_sent')
-        ? _money(metadata['amount'], metadata['currency'])
+        ? _money(metadata['amount'])
         : null;
     final chips = <String?>[
       // A customer's action already says so in its title.
@@ -170,12 +170,16 @@ class JobActivityView {
     return _actors[actor['type']];
   }
 
-  static String? _money(Object? amount, Object? currency) {
+  static String? _money(Object? amount) {
     final value = amount is num ? amount : num.tryParse('${amount ?? ''}');
     if (value == null || !value.isFinite) return null;
-    var code = '${currency ?? 'GBP'}'.trim().toUpperCase();
-    if (!RegExp(r'^[A-Z]{3}$').hasMatch(code)) code = 'GBP';
-    return NumberFormat.simpleCurrency(name: code).format(value);
+    // DayDone is a UK product and every amount is in pounds. Never follow the
+    // event's currency code or the device locale, either can render `$`.
+    return NumberFormat.currency(
+      locale: 'en_GB',
+      symbol: '£',
+      decimalDigits: 2,
+    ).format(value);
   }
 
   static DateTime? _date(Object? value) {
