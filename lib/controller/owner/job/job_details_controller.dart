@@ -3,6 +3,7 @@ import 'package:day_done/configure/payment_status_color.dart';
 import 'package:day_done/model/money.dart';
 import 'package:day_done/model/task_order.dart';
 import 'package:day_done/model/payment_update.dart';
+import 'package:day_done/model/quote_send.dart';
 import 'package:day_done/services/job_payment_writer.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -5001,21 +5002,32 @@ class JobDetailsController extends GetxController {
 
         // Automatically update job status to 'waiting' when quote is sent (matches Web)
         try {
-          await _db.collection('jobs').doc(currentJob.id).update({
-            'status': 'waiting',
-            'hasQuote': true,
-            'quoteMode': 'send',
-            'rejectionReason': '',
-            'acceptedByClient': false,
-            'sendQuote': FieldValue.delete(),
-            'updatedAt': FieldValue.serverTimestamp(),
+          final jobRef = _db.collection('jobs').doc(currentJob.id);
+          // Read inside the write: the customer may have accepted since the
+          // screen loaded.
+          final keepAcceptance = await _db.runTransaction<bool>((tx) async {
+            final keep = keepsQuoteAcceptance((await tx.get(jobRef)).data());
+            tx.update(jobRef, {
+              'status': 'waiting',
+              'hasQuote': true,
+              'quoteMode': 'send',
+              'rejectionReason': '',
+              if (!keep) ...{
+                'acceptedByClient': false,
+                'quotationAcceptedAt': FieldValue.delete(),
+                'quotationAcceptedSource': FieldValue.delete(),
+              },
+              'sendQuote': FieldValue.delete(),
+              'updatedAt': FieldValue.serverTimestamp(),
+            });
+            return keep;
           });
           final updated = currentJob.copyWith(
             status: 'waiting',
             hasQuote: true,
             quoteMode: 'send',
             rejectionReason: '',
-            acceptedByClient: false,
+            acceptedByClient: keepAcceptance,
             sendQuote: false,
           );
           jobData.value = updated;

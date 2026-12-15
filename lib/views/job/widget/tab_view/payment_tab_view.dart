@@ -12,6 +12,23 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 
+/// The sheet for approving or rejecting a customer-reported payment.
+void showPaymentVerificationSheet(
+  BuildContext context,
+  JobDetailsController c,
+  Map<String, dynamic> payment,
+) {
+  showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (ctx) => FractionallySizedBox(
+      heightFactor: 0.85,
+      child: _PaymentVerificationSheet(controller: c, payment: payment),
+    ),
+  );
+}
+
 class PaymentTabView extends StatelessWidget {
   const PaymentTabView({super.key});
 
@@ -316,7 +333,7 @@ class PaymentTabView extends StatelessWidget {
                     child: ElevatedButton.icon(
                       onPressed: c.isJobFullyPaidAndCompleted
                           ? null
-                          : () => _showVerificationSheet(context, c, payment),
+                          : () => showPaymentVerificationSheet(context, c, payment),
                       icon: const Icon(
                         Icons.check_circle_outline,
                         size: 16,
@@ -403,22 +420,6 @@ class PaymentTabView extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  void _showVerificationSheet(
-    BuildContext context,
-    JobDetailsController c,
-    Map<String, dynamic> payment,
-  ) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => FractionallySizedBox(
-        heightFactor: 0.85,
-        child: _PaymentVerificationSheet(controller: c, payment: payment),
       ),
     );
   }
