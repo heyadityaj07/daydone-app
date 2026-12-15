@@ -135,20 +135,34 @@ class _AuditTabViewState extends State<AuditTabView> {
       padding: const EdgeInsets.all(16),
       children: [
         Text(
-          'A read-only history of important events for this job. Activity is '
-          'recorded from when tracking was enabled.',
+          'A read-only history of important events for this job.',
           style: muted,
         ),
         const SizedBox(height: 16),
         ...entries,
-        if (_docs.isEmpty && !_failed)
+        if (_docs.isEmpty && !_failed) _EmptyActivity(theme: theme),
+        if (!_failed &&
+            !_hasMore &&
+            isHistoryPartial(_docs.map((doc) => doc.data())))
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 48),
-            child: Text(
-              'No activity recorded yet. Activity will appear here as events '
-              'happen.',
-              textAlign: TextAlign.center,
-              style: muted,
+            padding: const EdgeInsets.only(top: 4, bottom: 8),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.history_toggle_off,
+                  size: 14,
+                  color: theme.MdisabledText,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'Earlier history for this job was not recorded.',
+                  style: muted.copyWith(
+                    fontSize: 11.5,
+                    color: theme.MdisabledText,
+                  ),
+                ),
+              ],
             ),
           ),
         if (_failed)
@@ -379,6 +393,68 @@ class _AuditEntry extends StatelessWidget {
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Shown for a job with no recorded activity, typically one created before
+/// activity tracking was introduced.
+class _EmptyActivity extends StatelessWidget {
+  const _EmptyActivity({required this.theme});
+
+  final ThemeConfig theme;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 24),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
+      decoration: BoxDecoration(
+        color: theme.McardBackground,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: theme.MstrokeColor),
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: theme.MprimaryBackground,
+              border: Border.all(color: theme.MstrokeColor),
+            ),
+            child: Icon(
+              Icons.timeline,
+              size: 24,
+              color: theme.MsecondaryText,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'No activity recorded for this job',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: theme.MprimaryText,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Jobs created before activity tracking was introduced have no '
+            'history. Quotes, invoices, payments and scheduling will appear '
+            'here as they happen.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13,
+              height: 1.4,
+              color: theme.MsecondaryText,
+            ),
+          ),
         ],
       ),
     );
