@@ -36,6 +36,18 @@ void main() {
     expect(v.paymentRecordId, isNull);
   });
 
+  test('amounts are always shown in pounds, whatever the event says', () {
+    for (final currency in ['USD', 'EUR', 'usd', '', null, 'nonsense']) {
+      final v = view({
+        'type': 'payment_received',
+        'actor': {'type': 'owner', 'uid': 'u1'},
+        'metadata': {'amount': 1234.5, 'currency': currency},
+      });
+      expect(v.chips, contains('£1,234.50'), reason: 'currency: $currency');
+      expect(v.chips.join(), isNot(contains(r'$')));
+    }
+  });
+
   test('only a decline carries a reason, and unknown types stay generic', () {
     final declined = view({
       'type': 'quote_declined',
