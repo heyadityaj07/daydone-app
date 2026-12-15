@@ -1,6 +1,7 @@
 import 'package:day_done/model/money.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
+import 'package:day_done/model/collectible.dart';
 
 class HomeJobModel {
   final String id;
@@ -73,6 +74,10 @@ class HomeJobModel {
   final bool hasQuote; // NEW
   final String rejectionReason; // NEW
   final bool acceptedByClient; // NEW
+
+  /// What is owed now (see `collectible.dart`), judged on the stored document.
+  final bool isCollectible;
+  final double collectibleDue;
   final String? skippedReason;
   final String? skippedPhotoUrl;
   final DateTime? skippedAt;
@@ -194,6 +199,8 @@ class HomeJobModel {
     this.hasQuote = false, // NEW
     this.rejectionReason = '', // NEW
     this.acceptedByClient = false, // NEW
+    this.isCollectible = false,
+    this.collectibleDue = 0,
     this.skippedReason,
     this.skippedPhotoUrl,
     this.skippedAt,
@@ -453,6 +460,8 @@ class HomeJobModel {
       hasQuote: data['hasQuote'] ?? false,
       rejectionReason: data['rejectionReason'] ?? '',
       acceptedByClient: data['acceptedByClient'] ?? false,
+      isCollectible: isJobCollectible(data),
+      collectibleDue: collectibleAmount(data),
       skippedReason: data['skippedReason'],
       skippedPhotoUrl: data['skippedPhotoUrl'],
       skippedAt: _parseDate(data['skippedAt']),
@@ -759,6 +768,8 @@ class HomeJobModel {
       hasQuote: hasQuote ?? this.hasQuote,
       rejectionReason: rejectionReason ?? this.rejectionReason,
       acceptedByClient: acceptedByClient ?? this.acceptedByClient,
+      isCollectible: isCollectible,
+      collectibleDue: collectibleDue,
       skippedReason: skippedReason ?? this.skippedReason,
       skippedPhotoUrl: skippedPhotoUrl ?? this.skippedPhotoUrl,
       skippedAt: skippedAt ?? this.skippedAt,
