@@ -984,10 +984,17 @@ class AddJobDetailsTab extends GetView<AddJobController> {
     }
   }
 
-  Future<void> _selectTime(BuildContext context, ThemeConfig theme) async {
+  Future<void> _selectTime(
+    BuildContext context,
+    ThemeConfig theme, {
+    bool isFinish = false,
+  }) async {
+    final target = isFinish
+        ? controller.scheduledEndTime
+        : controller.scheduledTime;
     final TimeOfDay? picked = await showTimePicker(
       context: context,
-      initialTime: controller.scheduledTime.value ?? TimeOfDay.now(),
+      initialTime: target.value ?? TimeOfDay.now(),
       builder: (context, child) {
         final colorScheme = theme.isDarkMode
             ? ColorScheme.dark(
@@ -1038,7 +1045,7 @@ class AddJobDetailsTab extends GetView<AddJobController> {
       },
     );
     if (picked != null) {
-      controller.scheduledTime.value = picked;
+      target.value = picked;
       controller.noTimeRequired.value = false;
     }
   }
@@ -1815,6 +1822,33 @@ class AddJobDetailsTab extends GetView<AddJobController> {
                           Icons.keyboard_arrow_down,
                           color: theme.MsecondaryText,
                         ),
+                      ),
+                      16.height,
+                      _buildSectionLabel("Finish Time (Optional)", theme),
+                      8.height,
+                      CustomTextformField(
+                        readOnly: true,
+                        onTap: () =>
+                            _selectTime(context, theme, isFinish: true),
+                        hintText: controller.scheduledEndTime.value == null
+                            ? "Select time"
+                            : controller.scheduledEndTime.value!.format(
+                                context,
+                              ),
+                        suffix: controller.scheduledEndTime.value == null
+                            ? Icon(
+                                Icons.keyboard_arrow_down,
+                                color: theme.MsecondaryText,
+                              )
+                            : GestureDetector(
+                                onTap: () =>
+                                    controller.scheduledEndTime.value = null,
+                                child: Icon(
+                                  Icons.clear,
+                                  size: 18,
+                                  color: theme.MsecondaryText,
+                                ),
+                              ),
                       ),
                     ],
                   ],

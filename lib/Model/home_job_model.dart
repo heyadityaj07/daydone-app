@@ -48,6 +48,7 @@ class HomeJobModel {
   final DateTime? lastPaymentReminderEmailSent;
   final bool noTimeRequired;
   final String? scheduledTime;
+  final String? scheduledEndTime;
   final bool noDateRequired;
   final int paymentReminderEmailCount;
   final bool pricesIncludeVAT;
@@ -169,6 +170,7 @@ class HomeJobModel {
     this.lastPaymentReminderEmailSent,
     this.noTimeRequired = false,
     this.scheduledTime,
+    this.scheduledEndTime,
     this.noDateRequired = false,
     this.paymentReminderEmailCount = 0,
     this.pricesIncludeVAT = false,
@@ -402,6 +404,7 @@ class HomeJobModel {
           ? true
           : (data['noTimeRequired'] ?? false),
       scheduledTime: data['scheduledTime']?.toString(),
+      scheduledEndTime: data['scheduledEndTime']?.toString(),
       noDateRequired: data['noDateRequired'] ?? false,
       paymentReminderEmailCount: data['paymentReminderEmailCount'] ?? 0,
       pricesIncludeVAT: data.containsKey('pricesIncludeVAT')
@@ -627,6 +630,7 @@ class HomeJobModel {
     DateTime? lastPaymentReminderEmailSent,
     bool? noTimeRequired,
     String? scheduledTime,
+    String? scheduledEndTime,
     bool? noDateRequired,
     int? paymentReminderEmailCount,
     bool? pricesIncludeVAT,
@@ -730,6 +734,7 @@ class HomeJobModel {
       scheduledTime: clearScheduledTime
           ? null
           : (scheduledTime ?? this.scheduledTime),
+      scheduledEndTime: scheduledEndTime ?? this.scheduledEndTime,
       noDateRequired: noDateRequired ?? this.noDateRequired,
       paymentReminderEmailCount:
           paymentReminderEmailCount ?? this.paymentReminderEmailCount,
@@ -835,6 +840,7 @@ class HomeJobModel {
       'lastPaymentReminderEmailSent': lastPaymentReminderEmailSent,
       'noTimeRequired': noTimeRequired,
       'scheduledTime': scheduledTime,
+      if (scheduledEndTime != null) 'scheduledEndTime': scheduledEndTime,
       'noDateRequired': noDateRequired,
       'paymentReminderEmailCount': paymentReminderEmailCount,
       'pricesIncludeVAT': pricesIncludeVAT,

@@ -1,3 +1,4 @@
+import 'package:day_done/model/schedule_clash.dart';
 import 'package:day_done/configure/app_style.dart';
 import 'package:day_done/configure/color.dart';
 import 'package:day_done/configure/custom_snackbar.dart';
@@ -2411,6 +2412,9 @@ class DetailsTabView extends StatelessWidget {
                                     noTimeRequired: newValue,
                                     scheduledTime: 'N/A:--',
                                   );
+                                  if (job.scheduledEndTime != null) {
+                                    c.markUnsavedChange('scheduledEndTime', '');
+                                  }
                                   c.markUnsavedChange(
                                     'noTimeRequired',
                                     newValue,
@@ -2583,6 +2587,60 @@ class DetailsTabView extends StatelessWidget {
                                     color: theme.MsecondaryText,
                                   ),
                           ),
+                          if (!job.isSiteVisit) ...[
+                            16.height,
+                            _buildSectionLabel("Finish Time (Optional)", theme),
+                            8.height,
+                            CustomTextformField(
+                              readOnly: true,
+                              onTap: isLocked
+                                  ? null
+                                  : () async {
+                                      final current = minutesOfDay(
+                                        job.scheduledEndTime,
+                                      );
+                                      final picked = await showTimePicker(
+                                        context: context,
+                                        initialTime: current == null
+                                            ? TimeOfDay.now()
+                                            : TimeOfDay(
+                                                hour: current ~/ 60,
+                                                minute: current % 60,
+                                              ),
+                                      );
+                                      if (picked == null) return;
+                                      c.markUnsavedChange(
+                                        'scheduledEndTime',
+                                        '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}',
+                                      );
+                                    },
+                              controller: TextEditingController(
+                                text:
+                                    minutesOfDay(job.scheduledEndTime) == null
+                                    ? "Select time"
+                                    : job.scheduledEndTime!,
+                              ),
+                              hintText: "Select time",
+                              suffix:
+                                  minutesOfDay(job.scheduledEndTime) != null &&
+                                      !isLocked
+                                  ? GestureDetector(
+                                      onTap: () => c.markUnsavedChange(
+                                        'scheduledEndTime',
+                                        '',
+                                      ),
+                                      child: Icon(
+                                        Icons.clear,
+                                        size: 18,
+                                        color: theme.MsecondaryText,
+                                      ),
+                                    )
+                                  : Icon(
+                                      Icons.keyboard_arrow_down,
+                                      color: theme.MsecondaryText,
+                                    ),
+                            ),
+                          ],
                         ],
                       ],
                       14.height,
