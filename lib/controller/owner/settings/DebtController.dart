@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:day_done/model/collectible.dart';
 import 'package:day_done/model/money.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
@@ -151,7 +152,7 @@ class DebtController extends GetxController {
 
     for (var doc in jobDocs) {
       final data = doc.data() as Map<String, dynamic>;
-      final double remaining = _toDouble(data['remainingAmount']);
+      final double remaining = collectibleAmount(data);
 
       if (!isOutstanding(remaining)) continue;
 
@@ -166,8 +167,12 @@ class DebtController extends GetxController {
       String dueIn = "Due today";
       DateTime? dueDate;
 
-      if (data['scheduledAt'] != null) {
-        dueDate = (data['scheduledAt'] as Timestamp).toDate();
+      // A deposit is due from the day the quote was accepted, not the work date.
+      final dueFrom =
+          (isAwaitingDeposit(data) ? data['quotationAcceptedAt'] : null) ??
+          data['scheduledAt'];
+      if (dueFrom != null) {
+        dueDate = (dueFrom as Timestamp).toDate();
         final today = DateTime(
           DateTime.now().year,
           DateTime.now().month,
@@ -241,13 +246,6 @@ class DebtController extends GetxController {
 
     allDebts.value = debtMap.values.toList()
       ..sort((a, b) => b.totalOwed.compareTo(a.totalOwed));
-  }
-
-  double _toDouble(dynamic value) {
-    if (value == null) return 0.0;
-    if (value is num) return value.toDouble();
-    if (value is String) return double.tryParse(value) ?? 0.0;
-    return 0.0;
   }
 
   // ────────────────────────────────────────────────────────────────────────────

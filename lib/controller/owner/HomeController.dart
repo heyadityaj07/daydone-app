@@ -352,9 +352,8 @@ class HomeController extends GetxController {
               pStatus == 'partial' ||
               pStatus == 'unpaid' ||
               pStatus != 'paid') &&
-          job.remainingAmount > 0 &&
-          job.status.toLowerCase() != 'cancelled') {
-        pendingPayments += job.remainingAmount;
+          job.collectibleDue > 0) {
+        pendingPayments += job.collectibleDue;
       }
     }
 
@@ -380,7 +379,7 @@ class HomeController extends GetxController {
             return false;
           return job.scheduledAt?.isBefore(todayStart) == true;
         })
-        .fold(0.0, (sum, job) => sum + job.remainingAmount);
+        .fold(0.0, (sum, job) => sum + job.collectibleDue);
 
     // Upcoming Payments (Jobs scheduled strictly after today)
     double upcomingPayments = allJobs
@@ -392,7 +391,7 @@ class HomeController extends GetxController {
           }
           return job.scheduledAt?.isAfter(todayEnd) == true;
         })
-        .fold(0.0, (sum, job) => sum + job.remainingAmount);
+        .fold(0.0, (sum, job) => sum + job.collectibleDue);
 
     final existingMetrics = metrics.value;
     metrics.value = DashboardMetrics(

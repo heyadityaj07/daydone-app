@@ -314,6 +314,7 @@ class JobsController extends GetxController {
         case "Unpaid":
           matchesFilter =
               !job.isSiteVisit &&
+              job.isCollectible &&
               (job.paymentStatus.toLowerCase() == "unpaid" ||
                   job.paymentStatus.toLowerCase() == "pending" ||
                   job.paymentStatus.toLowerCase() == "overdue" ||
