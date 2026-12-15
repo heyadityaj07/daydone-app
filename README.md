@@ -30,7 +30,7 @@ Files that differ between the two:
 - Push notifications (`lib/services/notification_service.dart`).
 - The return URL after buying SMS credits (`lib/controller/profile/sms_credits_controller.dart`).
 
-Do not use a staging build to test either.
+This is known and accepted. Do not use a staging build to test either.
 
 ## Building and running locally
 

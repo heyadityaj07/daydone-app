@@ -16,5 +16,5 @@ Flutter + GetX app with live users. It shares its Firebase backend with the web 
 
 - `lib/Model` is imported as `model`; Linux needs the local `lib/model` symlink (see README).
 - On Android, Firebase is configured by `google-services.json` (`main.dart` passes no options). `lib/firebase_options.dart` is used by web and the background message handler, and its Android and iOS entries point at production on both branches.
-- Push notifications and the SMS credits return URL point at production on both branches.
+- Push notifications and the SMS credits return URL point at production on both branches. This is accepted; leave it unless asked.
 - `flutter run` can uninstall an existing app that was signed with a different key. Ask before doing that on a user's phone.
