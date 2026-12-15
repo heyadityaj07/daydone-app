@@ -347,19 +347,21 @@ class HomeController extends GetxController {
     // Overall Status Metric 1: Pending Payments (Total outstanding from ALL jobs)
     double pendingPayments = 0.0;
     for (var job in allJobs) {
-      final pStatus = job.paymentStatus.toLowerCase();
+      // Same statuses as the web dashboard and the Debt List.
+      final pStatus = job.paymentStatus.trim().toLowerCase();
       if ((pStatus == 'pending' ||
               pStatus == 'partial' ||
-              pStatus == 'unpaid' ||
-              pStatus != 'paid') &&
+              pStatus == 'overdue') &&
           job.collectibleDue > 0) {
         pendingPayments += job.collectibleDue;
       }
     }
 
-    // Overall Status Metric 2: Jobs Pending (Awaiting completion for TODAY)
-    int jobsPendingCount = todayList.where((job) {
-      return job.status.toLowerCase() == 'scheduled';
+    // Overall Status Metric 2: Jobs Pending (awaiting completion, all dates)
+    // Matches the web dashboard: every pending/scheduled job, site visits excluded.
+    int jobsPendingCount = allJobs.where((job) {
+      final status = job.status.toLowerCase();
+      return (status == 'pending' || status == 'scheduled') && !job.isSiteVisit;
     }).length;
 
     // Expected Amount (Jobs scheduled for TODAY)
