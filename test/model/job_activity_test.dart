@@ -48,6 +48,25 @@ void main() {
     }
   });
 
+  test('a history is partial only when it does not start at job creation', () {
+    expect(
+      isHistoryPartial([
+        {'type': 'quote_sent'},
+        {'type': 'quote_viewed'},
+      ]),
+      isTrue,
+    );
+    expect(
+      isHistoryPartial([
+        {'type': 'quote_sent'},
+        {'type': 'job_created'},
+      ]),
+      isFalse,
+    );
+    // Nothing recorded has its own empty state, not the footnote.
+    expect(isHistoryPartial(const []), isFalse);
+  });
+
   test('only a decline carries a reason, and unknown types stay generic', () {
     final declined = view({
       'type': 'quote_declined',

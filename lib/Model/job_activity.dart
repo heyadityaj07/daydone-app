@@ -3,6 +3,19 @@ import 'package:intl/intl.dart';
 
 /// How one `jobEvents` record reads in the job's Audit tab. Mirrors web
 /// `utils/jobActivityView.js`: raw event types and metadata are never shown.
+/// True when the loaded history does not start at the job's creation: the job
+/// pre-dates activity tracking (or was converted from a site visit), so its
+/// earlier history was never recorded. Only meaningful once every page is
+/// loaded. An empty history is not "partial", it has its own empty state.
+bool isHistoryPartial(Iterable<Map<String, dynamic>> events) {
+  var any = false;
+  for (final event in events) {
+    any = true;
+    if (event['type'] == 'job_created') return false;
+  }
+  return any;
+}
+
 class JobActivityView {
   const JobActivityView({
     required this.type,
