@@ -1,3 +1,4 @@
+import 'package:day_done/widgets/motion.dart';
 import 'package:day_done/configure/color.dart';
 import 'package:day_done/configure/frontfamily.dart';
 import 'package:day_done/configure/theme_helper.dart';
@@ -56,7 +57,7 @@ class MyJobsView extends GetView<MyJobsController> {
         child: ListView(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           physics: const AlwaysScrollableScrollPhysics(),
-          children: [
+          children: revealAll([
             // ── Header & Range Subtitle ─────────────────────────────────────
             _buildHeader(theme),
             const SizedBox(height: 16),
@@ -88,7 +89,7 @@ class MyJobsView extends GetView<MyJobsController> {
               ),
 
             const SizedBox(height: 20),
-          ],
+          ]),
         ),
       );
     });

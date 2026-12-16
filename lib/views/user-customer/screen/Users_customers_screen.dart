@@ -33,7 +33,7 @@ class UsersCustomersScreen extends GetView<CustomersController> {
       backgroundColor: theme.MprimaryBackground,
       body: SafeArea(
         child: Column(
-          children: [
+          children: revealAll([
             // Header with Dropdown
             Padding(
               padding: const EdgeInsets.all(16.0),
@@ -149,7 +149,7 @@ class UsersCustomersScreen extends GetView<CustomersController> {
                 }
               }),
             ),
-          ],
+          ], keepTail: 1),
         ),
       ),
     );
@@ -158,7 +158,7 @@ class UsersCustomersScreen extends GetView<CustomersController> {
   Widget _buildCustomersContent(BuildContext context) {
     final theme = ThemeConfig(context);
     return Column(
-      children: [
+      children: revealAll([
         // Search Bar
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16.0),
@@ -227,7 +227,7 @@ class UsersCustomersScreen extends GetView<CustomersController> {
                   ),
           ),
         ),
-      ],
+      ], keepTail: 1),
     );
   }
 

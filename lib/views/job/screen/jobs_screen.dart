@@ -352,7 +352,7 @@ class JobsScreen extends GetView<JobsController> {
                 return const MyJobsView();
               }
               return Column(
-                children: [
+                children: revealAll([
                   /// SEARCH
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -519,7 +519,7 @@ class JobsScreen extends GetView<JobsController> {
                       );
                     }),
                   ),
-                ],
+                ], keepTail: 1),
               );
             }),
           ),

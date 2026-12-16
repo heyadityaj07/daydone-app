@@ -29,7 +29,7 @@ class CalendarDailyScreen extends GetView<CalendarController> {
       backgroundColor: theme.MprimaryBackground,
       body: SafeArea(
         child: Column(
-          children: [
+          children: revealAll([
             // ═══════════════════════════════════════════
             // HEADER
             // ═══════════════════════════════════════════
@@ -256,7 +256,9 @@ class CalendarDailyScreen extends GetView<CalendarController> {
                 );
               }
               return Expanded(
-                child: AnimatedSwitcher(
+                child: Reveal(
+                  index: 7,
+                  child: AnimatedSwitcher(
                   duration: const Duration(milliseconds: 200),
                   switchInCurve: Curves.easeOutCubic,
                   switchOutCurve: Curves.easeInCubic,
@@ -273,9 +275,10 @@ class CalendarDailyScreen extends GetView<CalendarController> {
                         : _buildMonthlyView(context),
                   ),
                 ),
+                ),
               );
             }),
-          ],
+          ], keepTail: 1),
         ),
       ),
     );

@@ -1,3 +1,4 @@
+import 'package:day_done/widgets/motion.dart';
 import 'package:day_done/configure/theme_helper.dart';
 import 'package:day_done/model/employee_model.dart';
 import 'package:day_done/offlinedata/sharepreferencedata.dart';
@@ -19,7 +20,7 @@ class EmployeesView extends GetView<EmployeesController> {
   Widget build(BuildContext context) {
     final theme = ThemeConfig(context);
     return Column(
-      children: [
+      children: revealAll([
         // ─── Search Bar ─────────────────────────────────────────────────
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16.0),
@@ -95,7 +96,7 @@ class EmployeesView extends GetView<EmployeesController> {
             );
           }),
         ),
-      ],
+      ]),
     );
   }
 

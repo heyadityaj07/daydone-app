@@ -28,21 +28,28 @@ class DelayedReveal extends StatefulWidget {
 
 class DelayedRevealState extends State<DelayedReveal>
     with SingleTickerProviderStateMixin {
+  static const _animation = Duration(milliseconds: 420);
+
+  // The stagger delay lives inside the animation itself (an Interval), so no
+  // timer is needed and nothing is left pending if the screen closes early.
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 420),
+    duration: _animation + widget.delay,
   );
   late final Animation<double> _curve = CurvedAnimation(
     parent: _controller,
-    curve: Curves.easeOutCubic,
+    curve: Interval(
+      widget.delay.inMilliseconds /
+          (_animation + widget.delay).inMilliseconds,
+      1.0,
+      curve: Curves.easeOutCubic,
+    ),
   );
 
   @override
   void initState() {
     super.initState();
-    Future.delayed(widget.delay, () {
-      if (mounted) _controller.forward();
-    });
+    _controller.forward();
   }
 
   @override
@@ -152,8 +159,27 @@ class EmptyState extends StatelessWidget {
   }
 }
 
-/// Wraps each child of a column in a staggered [Reveal].
-List<Widget> revealAll(List<Widget> children) => [
-  for (var i = 0; i < children.length; i++)
-    Reveal(index: i, child: children[i]),
-];
+/// Wraps each child of a column or list in a staggered [Reveal]. An
+/// [Expanded] or [Flexible] keeps its flex and has its own child revealed, so
+/// the layout is unchanged. The last [keepTail] children are left as they are.
+List<Widget> revealAll(List<Widget> children, {int keepTail = 0}) {
+  final count = children.length - keepTail;
+  return [
+    for (var i = 0; i < children.length; i++)
+      if (i >= count)
+        children[i]
+      else if (children[i] is Expanded)
+        Expanded(
+          flex: (children[i] as Expanded).flex,
+          child: Reveal(index: i, child: (children[i] as Expanded).child),
+        )
+      else if (children[i] is Flexible)
+        Flexible(
+          flex: (children[i] as Flexible).flex,
+          fit: (children[i] as Flexible).fit,
+          child: Reveal(index: i, child: (children[i] as Flexible).child),
+        )
+      else
+        Reveal(index: i, child: children[i]),
+  ];
+}
