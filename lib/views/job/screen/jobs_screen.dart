@@ -1,3 +1,4 @@
+import 'package:day_done/widgets/motion.dart';
 import 'package:day_done/configure/payment_status_color.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:day_done/configure/frontfamily.dart';
@@ -494,14 +495,9 @@ class JobsScreen extends GetView<JobsController> {
                       }
 
                       if (controller.filteredJobs.isEmpty) {
-                        return Center(
-                          child: Text(
-                            "No jobs found",
-                            style: outfitTextStyle(
-                              color: theme.MsecondaryText,
-                              fontSize: 14,
-                            ),
-                          ),
+                        return const EmptyState(
+                          icon: Icons.work_off_outlined,
+                          message: "No jobs found",
                         );
                       }
 
@@ -516,9 +512,9 @@ class JobsScreen extends GetView<JobsController> {
                         itemBuilder: (context, index) {
                           final job = controller.filteredJobs[index];
                           if (controller.selectedFilter.value == "Drafts") {
-                            return DraftCard(draft: job);
+                            return revealListItem(index, DraftCard(draft: job));
                           }
-                          return JobCard(job: job);
+                          return revealListItem(index, JobCard(job: job));
                         },
                       );
                     }),
@@ -552,7 +548,9 @@ class FilterChipWidget extends StatelessWidget {
       padding: const EdgeInsets.only(right: 10),
       child: GestureDetector(
         onTap: onTap,
-        child: Container(
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
             color: selected ? primary : Colors.transparent,
@@ -564,13 +562,14 @@ class FilterChipWidget extends StatelessWidget {
               width: 1,
             ),
           ),
-          child: Text(
-            label,
+          child: AnimatedDefaultTextStyle(
+            duration: const Duration(milliseconds: 180),
             style: TextStyle(
               color: selected ? inverseText : theme.MsecondaryText,
               fontSize: 14,
               fontWeight: FontWeight.w400,
             ),
+            child: Text(label),
           ),
         ),
       ),
@@ -1667,13 +1666,21 @@ class JobCard extends StatelessWidget {
         color: job.isSiteVisit
             ? const Color(0xFF9333EA).withValues(alpha: 0.02)
             : null,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(
           color: job.isSiteVisit
               ? const Color(0xFF9333EA).withValues(alpha: 0.3)
               : theme.MstrokeColor,
           width: 1,
         ),
+        boxShadow: [
+          if (!theme.isDarkMode)
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.04),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2233,7 +2240,7 @@ class JobCard extends StatelessWidget {
           ],
 
           /// VIEW DETAILS BUTTON
-          GestureDetector(
+          Pressable(
             onTap: () {
               // Clear the search so the jobs list is fully restored on back
               if (Get.isRegistered<JobsController>()) {

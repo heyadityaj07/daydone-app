@@ -3,6 +3,7 @@ import 'package:day_done/configure/theme_helper.dart';
 import 'package:day_done/model/home_job_model.dart';
 import 'package:day_done/routes/routes.dart';
 import 'package:day_done/views/job/screen/first_job_modal.dart';
+import 'package:day_done/widgets/motion.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -93,7 +94,7 @@ class HomeScreen extends GetView<HomeController> {
                                 ],
                               ),
                             ),
-                            _Pressable(
+                            Pressable(
                               onTap: () => Get.toNamed(Routes.notification),
                               shell: theme,
                               child: Stack(
@@ -575,7 +576,7 @@ class HomeScreen extends GetView<HomeController> {
   /// appears. Later data updates do not replay it.
   static List<Widget> _reveal(List<Widget> children) => [
     for (var i = 0; i < children.length; i++)
-      _Reveal(index: i, child: children[i]),
+      Reveal(index: i, child: children[i]),
   ];
 
   /// Money is always shown in pounds with pence, like the web dashboard.
@@ -770,7 +771,7 @@ class HomeScreen extends GetView<HomeController> {
         statusColor = primary;
     }
 
-    return _Pressable(
+    return Pressable(
       onTap: () => Get.toNamed(Routes.jobDetails, arguments: job.id),
       child: Container(
         margin: const EdgeInsets.only(bottom: 16),
@@ -941,121 +942,6 @@ class _PulsingPlaceholderState extends State<_PulsingPlaceholder>
           color: widget.color,
           borderRadius: BorderRadius.circular(8),
         ),
-      ),
-    );
-  }
-}
-
-/// Fades and slides a section up once, staggered by its position.
-class _Reveal extends StatelessWidget {
-  const _Reveal({required this.index, required this.child});
-
-  final int index;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    // Cap the stagger so long job lists do not wait to appear.
-    final delay = Duration(milliseconds: (index.clamp(0, 9)) * 45);
-    return _DelayedReveal(delay: delay, child: child);
-  }
-}
-
-class _DelayedReveal extends StatefulWidget {
-  const _DelayedReveal({required this.delay, required this.child});
-
-  final Duration delay;
-  final Widget child;
-
-  @override
-  State<_DelayedReveal> createState() => _DelayedRevealState();
-}
-
-class _DelayedRevealState extends State<_DelayedReveal>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 420),
-  );
-  late final Animation<double> _curve = CurvedAnimation(
-    parent: _controller,
-    curve: Curves.easeOutCubic,
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    Future.delayed(widget.delay, () {
-      if (mounted) _controller.forward();
-    });
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _curve,
-      child: widget.child,
-      builder: (context, child) => Opacity(
-        opacity: _curve.value,
-        child: Transform.translate(
-          offset: Offset(0, 14 * (1 - _curve.value)),
-          child: child,
-        ),
-      ),
-    );
-  }
-}
-
-/// Gives a tappable card a quick press-in feel. With [shell] it also draws the
-/// round tonal button used for the notification bell.
-class _Pressable extends StatefulWidget {
-  const _Pressable({required this.onTap, required this.child, this.shell});
-
-  final VoidCallback onTap;
-  final Widget child;
-  final ThemeConfig? shell;
-
-  @override
-  State<_Pressable> createState() => _PressableState();
-}
-
-class _PressableState extends State<_Pressable> {
-  bool _down = false;
-
-  @override
-  Widget build(BuildContext context) {
-    Widget content = widget.child;
-    final theme = widget.shell;
-    if (theme != null) {
-      content = Container(
-        width: 46,
-        height: 46,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: theme.McardBackground,
-          shape: BoxShape.circle,
-          border: Border.all(color: theme.MstrokeColor),
-        ),
-        child: content,
-      );
-    }
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: widget.onTap,
-      onTapDown: (_) => setState(() => _down = true),
-      onTapUp: (_) => setState(() => _down = false),
-      onTapCancel: () => setState(() => _down = false),
-      child: AnimatedScale(
-        scale: _down ? 0.97 : 1.0,
-        duration: const Duration(milliseconds: 110),
-        curve: Curves.easeOut,
-        child: content,
       ),
     );
   }
