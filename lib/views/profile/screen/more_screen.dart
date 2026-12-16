@@ -1,3 +1,4 @@
+import 'package:day_done/widgets/motion.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:day_done/configure/color.dart';
 import 'package:day_done/configure/frontfamily.dart';
@@ -36,7 +37,7 @@ class MoreScreen extends GetView<Morecontroller> {
           padding: const EdgeInsets.all(16.0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+            children: revealAll([
               const SizedBox(height: 10),
               // Header
               Row(
@@ -411,7 +412,7 @@ class MoreScreen extends GetView<Morecontroller> {
                 );
               }),
               const SizedBox(height: 20),
-            ],
+            ]),
           ),
         ),
       ),
@@ -450,25 +451,25 @@ class MoreScreen extends GetView<Morecontroller> {
 
     final bgGradient = isPurple
         ? (isDark
-            ? LinearGradient(
-                colors: [
-                  const Color(0xFF6B21A8).withOpacity(0.25),
-                  const Color(0xFF4C1D95).withOpacity(0.18),
-                ],
-              )
-            : const LinearGradient(
-                colors: [Color(0xFFF5F3FF), Color(0xFFEDE9FE)],
-              ))
+              ? LinearGradient(
+                  colors: [
+                    const Color(0xFF6B21A8).withOpacity(0.25),
+                    const Color(0xFF4C1D95).withOpacity(0.18),
+                  ],
+                )
+              : const LinearGradient(
+                  colors: [Color(0xFFF5F3FF), Color(0xFFEDE9FE)],
+                ))
         : (isDark
-            ? LinearGradient(
-                colors: [
-                  const Color(0xFF047857).withOpacity(0.25),
-                  const Color(0xFF064E3B).withOpacity(0.18),
-                ],
-              )
-            : const LinearGradient(
-                colors: [Color(0xFFECFDF5), Color(0xFFD1FAE5)],
-              ));
+              ? LinearGradient(
+                  colors: [
+                    const Color(0xFF047857).withOpacity(0.25),
+                    const Color(0xFF064E3B).withOpacity(0.18),
+                  ],
+                )
+              : const LinearGradient(
+                  colors: [Color(0xFFECFDF5), Color(0xFFD1FAE5)],
+                ));
 
     final textColor = isPurple
         ? (isDark ? const Color(0xFFDDD6FE) : const Color(0xFF581C87))
@@ -476,11 +477,11 @@ class MoreScreen extends GetView<Morecontroller> {
 
     final pillBg = isPurple
         ? (isDark
-            ? const Color(0xFF581C87).withOpacity(0.4)
-            : const Color(0xFFF5F3FF))
+              ? const Color(0xFF581C87).withOpacity(0.4)
+              : const Color(0xFFF5F3FF))
         : (isDark
-            ? const Color(0xFF065F46).withOpacity(0.4)
-            : const Color(0xFFECFDF5));
+              ? const Color(0xFF065F46).withOpacity(0.4)
+              : const Color(0xFFECFDF5));
 
     final pillBorder = isPurple
         ? (isDark ? const Color(0xFF8B5CF6) : const Color(0xFFDDD6FE))
@@ -508,17 +509,16 @@ class MoreScreen extends GetView<Morecontroller> {
               borderRadius: BorderRadius.circular(12),
               onTap: onTap,
               child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
                 child: Row(
                   children: [
                     Expanded(
                       child: Text(
                         title,
-                        style: outfitMedium(
-                          fontSize: 15.5,
-                          color: textColor,
-                        ),
+                        style: outfitMedium(fontSize: 15.5, color: textColor),
                       ),
                     ),
                     Container(

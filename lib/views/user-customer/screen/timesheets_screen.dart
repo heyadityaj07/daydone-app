@@ -1,3 +1,4 @@
+import 'package:day_done/widgets/motion.dart';
 import 'package:day_done/configure/color.dart';
 import 'package:day_done/configure/frontfamily.dart';
 import 'package:day_done/configure/theme_helper.dart';
@@ -24,7 +25,7 @@ class TimesheetsView extends GetView<TimesheetController> {
     final theme = ThemeConfig(context);
 
     return Column(
-      children: [
+      children: revealAll([
         // ── Top action bar ────────────────────────────────────────────────
         _buildTopBar(theme),
         const SizedBox(height: 12),
@@ -76,7 +77,7 @@ class TimesheetsView extends GetView<TimesheetController> {
             return _buildGrid(theme);
           }),
         ),
-      ],
+      ]),
     );
   }
 

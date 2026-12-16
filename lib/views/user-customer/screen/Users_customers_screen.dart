@@ -1,3 +1,4 @@
+import 'package:day_done/widgets/motion.dart';
 import 'package:day_done/configure/custom_snackbar.dart';
 import 'package:day_done/configure/theme_helper.dart';
 import 'package:day_done/controller/owner/customer/edit_customer_controller.dart';
@@ -32,7 +33,7 @@ class UsersCustomersScreen extends GetView<CustomersController> {
       backgroundColor: theme.MprimaryBackground,
       body: SafeArea(
         child: Column(
-          children: [
+          children: revealAll([
             // Header with Dropdown
             Padding(
               padding: const EdgeInsets.all(16.0),
@@ -148,7 +149,7 @@ class UsersCustomersScreen extends GetView<CustomersController> {
                 }
               }),
             ),
-          ],
+          ], keepTail: 1),
         ),
       ),
     );
@@ -157,7 +158,7 @@ class UsersCustomersScreen extends GetView<CustomersController> {
   Widget _buildCustomersContent(BuildContext context) {
     final theme = ThemeConfig(context);
     return Column(
-      children: [
+      children: revealAll([
         // Search Bar
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16.0),
@@ -209,23 +210,24 @@ class UsersCustomersScreen extends GetView<CustomersController> {
             () => controller.isLoading.value
                 ? Center(child: CircularProgressIndicator(color: primaryTheme))
                 : controller.filteredCustomers.isEmpty
-                ? Center(
-                    child: Text(
-                      'No customers found',
-                      style: outfitTextStyle(fontSize: 16, color: textGray),
-                    ),
+                ? const EmptyState(
+                    icon: Icons.people_outline_rounded,
+                    message: 'No customers found',
                   )
                 : ListView.builder(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     itemCount: controller.filteredCustomers.length,
                     itemBuilder: (context, index) {
                       final customer = controller.filteredCustomers[index];
-                      return _customerCard(context, customer);
+                      return revealListItem(
+                        index,
+                        _customerCard(context, customer),
+                      );
                     },
                   ),
           ),
         ),
-      ],
+      ], keepTail: 1),
     );
   }
 
@@ -234,7 +236,9 @@ class UsersCustomersScreen extends GetView<CustomersController> {
     return Obx(
       () => GestureDetector(
         onTap: () => controller.setFilter(label),
-        child: Container(
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
           height: 34,
 
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -272,8 +276,16 @@ class UsersCustomersScreen extends GetView<CustomersController> {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: theme.McardBackground,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: theme.MstrokeColor),
+        boxShadow: [
+          if (!theme.isDarkMode)
+            BoxShadow(
+              color: Colors.black.withOpacity(0.04),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+        ],
       ),
       child: Column(
         spacing: 8,
@@ -364,7 +376,7 @@ class UsersCustomersScreen extends GetView<CustomersController> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Expanded(
-                child: GestureDetector(
+                child: Pressable(
                   onTap: () => controller.viewDetails(customer),
                   child: Container(
                     height: 40,

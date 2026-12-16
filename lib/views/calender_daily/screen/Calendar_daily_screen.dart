@@ -1,3 +1,4 @@
+import 'package:day_done/widgets/motion.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:day_done/configure/color.dart';
 import 'package:day_done/configure/frontfamily.dart';
@@ -28,7 +29,7 @@ class CalendarDailyScreen extends GetView<CalendarController> {
       backgroundColor: theme.MprimaryBackground,
       body: SafeArea(
         child: Column(
-          children: [
+          children: revealAll([
             // ═══════════════════════════════════════════
             // HEADER
             // ═══════════════════════════════════════════
@@ -255,7 +256,9 @@ class CalendarDailyScreen extends GetView<CalendarController> {
                 );
               }
               return Expanded(
-                child: AnimatedSwitcher(
+                child: Reveal(
+                  index: 7,
+                  child: AnimatedSwitcher(
                   duration: const Duration(milliseconds: 200),
                   switchInCurve: Curves.easeOutCubic,
                   switchOutCurve: Curves.easeInCubic,
@@ -272,9 +275,10 @@ class CalendarDailyScreen extends GetView<CalendarController> {
                         : _buildMonthlyView(context),
                   ),
                 ),
+                ),
               );
             }),
-          ],
+          ], keepTail: 1),
         ),
       ),
     );
@@ -1188,7 +1192,7 @@ class CalendarDailyScreen extends GetView<CalendarController> {
     final statusBgColor = controller.getStatusBgColor(job.status);
     final statusLabel = controller.getStatusLabel(job.status);
 
-    return GestureDetector(
+    return Pressable(
       onTap: () => Get.toNamed(Routes.jobDetails, arguments: job.id),
       child: Stack(
         children: [
@@ -1204,6 +1208,14 @@ class CalendarDailyScreen extends GetView<CalendarController> {
               color: theme.McardBackground,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: theme.MstrokeColor),
+              boxShadow: [
+                if (!theme.isDarkMode)
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.04),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
+                  ),
+              ],
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

@@ -3,6 +3,7 @@ import 'package:day_done/configure/theme_helper.dart';
 import 'package:day_done/model/home_job_model.dart';
 import 'package:day_done/routes/routes.dart';
 import 'package:day_done/views/job/screen/first_job_modal.dart';
+import 'package:day_done/widgets/motion.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -32,11 +33,40 @@ class HomeScreen extends GetView<HomeController> {
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+                      children: _reveal([
                         /// ---------------- HEADER ----------------
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
+                            Container(
+                              width: 48,
+                              height: 48,
+                              margin: const EdgeInsets.only(right: 14),
+                              alignment: Alignment.center,
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: [
+                                    Color(0xFF4C8DF5),
+                                    Color(0xFFA37CFF),
+                                  ],
+                                ),
+                              ),
+                              child: Text(
+                                controller.userName.value.trim().isEmpty
+                                    ? '?'
+                                    : controller.userName.value
+                                          .trim()[0]
+                                          .toUpperCase(),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -64,8 +94,9 @@ class HomeScreen extends GetView<HomeController> {
                                 ],
                               ),
                             ),
-                            GestureDetector(
+                            Pressable(
                               onTap: () => Get.toNamed(Routes.notification),
+                              shell: theme,
                               child: Stack(
                                 clipBehavior: Clip.none,
                                 children: [
@@ -125,6 +156,17 @@ class HomeScreen extends GetView<HomeController> {
                         Container(
                           width: double.infinity,
                           padding: const EdgeInsets.all(24),
+                          foregroundDecoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(30),
+                            gradient: RadialGradient(
+                              center: const Alignment(1.0, -1.0),
+                              radius: 1.1,
+                              colors: [
+                                Colors.white.withOpacity(0.18),
+                                Colors.white.withOpacity(0.0),
+                              ],
+                            ),
+                          ),
                           decoration: BoxDecoration(
                             gradient: const LinearGradient(
                               begin: Alignment.topLeft,
@@ -153,9 +195,7 @@ class HomeScreen extends GetView<HomeController> {
                                     ),
                                     child: Icon(
                                       Icons.calendar_today_rounded,
-                                      color: theme.isDarkMode
-                                          ? Colors.white
-                                          : Colors.black,
+                                      color: Colors.white,
                                       size: 20,
                                     ),
                                   ),
@@ -163,9 +203,7 @@ class HomeScreen extends GetView<HomeController> {
                                   Text(
                                     "Today - ${DateTime.now().day.toString().padLeft(2, '0')}/${DateTime.now().month.toString().padLeft(2, '0')}/${DateTime.now().year.toString().substring(2)}",
                                     style: TextStyle(
-                                      color: theme.isDarkMode
-                                          ? Colors.white
-                                          : Colors.black,
+                                      color: Colors.white,
                                       fontSize: 20,
                                       fontWeight: FontWeight.bold,
                                     ),
@@ -184,9 +222,7 @@ class HomeScreen extends GetView<HomeController> {
                                       Text(
                                         "${controller.metrics.value.jobsScheduledToday}",
                                         style: TextStyle(
-                                          color: theme.isDarkMode
-                                              ? Colors.white
-                                              : Colors.black,
+                                          color: Colors.white,
                                           fontSize: 32,
                                           fontWeight: FontWeight.bold,
                                         ),
@@ -194,9 +230,7 @@ class HomeScreen extends GetView<HomeController> {
                                       Text(
                                         "Jobs Scheduled",
                                         style: TextStyle(
-                                          color: theme.isDarkMode
-                                              ? Colors.white70
-                                              : Colors.black54,
+                                          color: Colors.white70,
                                           fontSize: 14,
                                         ),
                                       ),
@@ -213,9 +247,7 @@ class HomeScreen extends GetView<HomeController> {
                                               .totalSalesExpected,
                                         ),
                                         style: TextStyle(
-                                          color: theme.isDarkMode
-                                              ? Colors.white
-                                              : Colors.black,
+                                          color: Colors.white,
                                           fontSize: 32,
                                           fontWeight: FontWeight.bold,
                                         ),
@@ -223,9 +255,7 @@ class HomeScreen extends GetView<HomeController> {
                                       Text(
                                         "Expected Revenue",
                                         style: TextStyle(
-                                          color: theme.isDarkMode
-                                              ? Colors.white70
-                                              : Colors.black54,
+                                          color: Colors.white70,
                                           fontSize: 14,
                                         ),
                                       ),
@@ -359,6 +389,7 @@ class HomeScreen extends GetView<HomeController> {
                           child: Row(
                             children: [
                               _summaryPill(
+                                Icons.check_circle_rounded,
                                 "Paid Today: ${_gbp(controller.metrics.value.paidToday)}",
                                 theme.isDarkMode
                                     ? const Color(0xFF0A2200)
@@ -369,6 +400,7 @@ class HomeScreen extends GetView<HomeController> {
                               ),
                               const SizedBox(width: 12),
                               _summaryPill(
+                                Icons.error_outline_rounded,
                                 "Overdue: ${_gbp(controller.metrics.value.overdueAmount)}",
                                 theme.isDarkMode
                                     ? const Color(0xFF3E0A00)
@@ -454,11 +486,7 @@ class HomeScreen extends GetView<HomeController> {
                         /// ---------------- TODAY'S JOBS ----------------
                         Row(
                           children: [
-                            const Icon(
-                              Icons.today_rounded,
-                              color: primary,
-                              size: 22,
-                            ),
+                            _sectionIcon(Icons.today_rounded),
                             const SizedBox(width: 8),
                             Text(
                               "Today's Jobs",
@@ -472,22 +500,10 @@ class HomeScreen extends GetView<HomeController> {
                         ),
                         const SizedBox(height: 16),
                         if (controller.todayJobs.isEmpty)
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(20),
-                            decoration: BoxDecoration(
-                              color: theme.McardBackground,
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: theme.MstrokeColor),
-                            ),
-                            child: Text(
-                              "No jobs scheduled for today",
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: theme.MsecondaryText,
-                                fontStyle: FontStyle.italic,
-                              ),
-                            ),
+                          _emptyState(
+                            theme,
+                            Icons.event_available_rounded,
+                            "No jobs scheduled for today",
                           )
                         else
                           ...controller.todayJobs.map(
@@ -502,11 +518,7 @@ class HomeScreen extends GetView<HomeController> {
                           children: [
                             Row(
                               children: [
-                                const Icon(
-                                  Icons.upcoming_rounded,
-                                  color: primary,
-                                  size: 22,
-                                ),
+                                _sectionIcon(Icons.upcoming_rounded),
                                 const SizedBox(width: 8),
                                 Text(
                                   "Upcoming Jobs",
@@ -520,11 +532,17 @@ class HomeScreen extends GetView<HomeController> {
                             ),
                             GestureDetector(
                               onTap: () => controller.navigateToUpcomingJobs(),
-                              child: const Text(
-                                "View all",
-                                style: TextStyle(
-                                  color: primary,
-                                  fontWeight: FontWeight.bold,
+                              child: const Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 6,
+                                ),
+                                child: Text(
+                                  "View all",
+                                  style: TextStyle(
+                                    color: primary,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
                               ),
                             ),
@@ -532,22 +550,10 @@ class HomeScreen extends GetView<HomeController> {
                         ),
                         const SizedBox(height: 16),
                         if (controller.upcomingJobs.isEmpty)
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(20),
-                            decoration: BoxDecoration(
-                              color: theme.McardBackground,
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: theme.MstrokeColor),
-                            ),
-                            child: Text(
-                              "No upcoming jobs scheduled",
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: theme.MsecondaryText,
-                                fontStyle: FontStyle.italic,
-                              ),
-                            ),
+                          _emptyState(
+                            theme,
+                            Icons.event_note_rounded,
+                            "No upcoming jobs scheduled",
                           )
                         else
                           ...controller.upcomingJobs.map(
@@ -555,7 +561,7 @@ class HomeScreen extends GetView<HomeController> {
                           ),
 
                         const SizedBox(height: 40),
-                      ],
+                      ]),
                     ),
                   ),
           ),
@@ -565,6 +571,13 @@ class HomeScreen extends GetView<HomeController> {
   }
 
   /// ================= INTERNAL METHODS =================
+
+  /// Sections fade and slide in one after another the first time the screen
+  /// appears. Later data updates do not replay it.
+  static List<Widget> _reveal(List<Widget> children) => [
+    for (var i = 0; i < children.length; i++)
+      Reveal(index: i, child: children[i]),
+  ];
 
   /// Money is always shown in pounds with pence, like the web dashboard.
   static final NumberFormat _gbpFormat = NumberFormat.currency(
@@ -599,14 +612,24 @@ class HomeScreen extends GetView<HomeController> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: theme.isDarkMode ? darkblack : Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color.alphaBlend(
+              iconColor.withOpacity(theme.isDarkMode ? 0.10 : 0.06),
+              theme.isDarkMode ? darkblack : Colors.white,
+            ),
+            theme.isDarkMode ? darkblack : Colors.white,
+          ],
+        ),
+        borderRadius: BorderRadius.circular(18),
         boxShadow: [
           if (!theme.isDarkMode)
             BoxShadow(
-              color: Colors.black.withOpacity(0.04),
-              blurRadius: 4,
-              offset: const Offset(0, 1),
+              color: Colors.black.withOpacity(0.05),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
             ),
         ],
         border: Border.all(
@@ -663,20 +686,65 @@ class HomeScreen extends GetView<HomeController> {
     );
   }
 
-  Widget _summaryPill(String text, Color bgColor, Color textColor) {
+  Widget _sectionIcon(IconData icon) => Container(
+    padding: const EdgeInsets.all(6),
+    decoration: BoxDecoration(
+      color: primary.withOpacity(0.12),
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Icon(icon, color: primary, size: 18),
+  );
+
+  Widget _emptyState(ThemeConfig theme, IconData icon, String text) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
+      decoration: BoxDecoration(
+        color: theme.McardBackground,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: theme.MstrokeColor),
+      ),
+      child: Column(
+        children: [
+          Icon(icon, size: 30, color: theme.MsecondaryText.withOpacity(0.6)),
+          const SizedBox(height: 10),
+          Text(
+            text,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: theme.MsecondaryText, fontSize: 14),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _summaryPill(
+    IconData icon,
+    String text,
+    Color bgColor,
+    Color textColor,
+  ) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: bgColor,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: textColor.withOpacity(0.18)),
       ),
-      child: Text(
-        text,
-        style: TextStyle(
-          color: textColor,
-          fontWeight: FontWeight.bold,
-          fontSize: 14,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: textColor),
+          const SizedBox(width: 6),
+          Text(
+            text,
+            style: TextStyle(
+              color: textColor,
+              fontWeight: FontWeight.bold,
+              fontSize: 14,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -703,7 +771,7 @@ class HomeScreen extends GetView<HomeController> {
         statusColor = primary;
     }
 
-    return GestureDetector(
+    return Pressable(
       onTap: () => Get.toNamed(Routes.jobDetails, arguments: job.id),
       child: Container(
         margin: const EdgeInsets.only(bottom: 16),
@@ -772,13 +840,27 @@ class HomeScreen extends GetView<HomeController> {
                     color: statusColor.withOpacity(0.1),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Text(
-                    job.status.capitalizeFirst ?? job.status,
-                    style: TextStyle(
-                      color: statusColor,
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                    ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: statusColor,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        job.status.capitalizeFirst ?? job.status,
+                        style: TextStyle(
+                          color: statusColor,
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
