@@ -5,6 +5,7 @@ class DashboardMetrics {
   final int quotesAccepted;
   final double pendingPayments;
   final int jobsPending;
+  final int jobsScheduledToday;
   final double paidToday;
   final double overdueAmount;
   final double totalSalesExpected;
@@ -17,6 +18,7 @@ class DashboardMetrics {
     this.quotesAccepted = 0,
     this.pendingPayments = 0.0,
     this.jobsPending = 0,
+    this.jobsScheduledToday = 0,
     this.paidToday = 0.0,
     this.overdueAmount = 0.0,
     this.totalSalesExpected = 0.0,

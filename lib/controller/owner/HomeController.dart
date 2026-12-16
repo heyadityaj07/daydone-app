@@ -304,6 +304,13 @@ class HomeController extends GetxController {
     };
   }
 
+  /// Same payment statuses as the web dashboard and the Debt List, so Overdue
+  /// and Upcoming can never exceed Pending Payments.
+  bool _isOutstandingPayment(HomeJobModel job) {
+    final status = job.paymentStatus.trim().toLowerCase();
+    return status == 'pending' || status == 'partial' || status == 'overdue';
+  }
+
   // Local dashboard data is updated immediately; cloud-backed KPIs are refreshed
   // separately so a slow callable does not delay the rest of the dashboard.
   void _calculateMetrics({bool debounceCloudFetch = false}) {
@@ -347,12 +354,7 @@ class HomeController extends GetxController {
     // Overall Status Metric 1: Pending Payments (Total outstanding from ALL jobs)
     double pendingPayments = 0.0;
     for (var job in allJobs) {
-      // Same statuses as the web dashboard and the Debt List.
-      final pStatus = job.paymentStatus.trim().toLowerCase();
-      if ((pStatus == 'pending' ||
-              pStatus == 'partial' ||
-              pStatus == 'overdue') &&
-          job.collectibleDue > 0) {
+      if (_isOutstandingPayment(job) && job.collectibleDue > 0) {
         pendingPayments += job.collectibleDue;
       }
     }
@@ -363,6 +365,11 @@ class HomeController extends GetxController {
       final status = job.status.toLowerCase();
       return (status == 'pending' || status == 'scheduled') && !job.isSiteVisit;
     }).length;
+
+    // Jobs scheduled for TODAY (the Today card on the home screen).
+    final int jobsScheduledToday = todayList
+        .where((job) => job.status.toLowerCase() == 'scheduled')
+        .length;
 
     // Expected Amount (Jobs scheduled for TODAY)
     double expectedAmount = todayList
@@ -376,7 +383,7 @@ class HomeController extends GetxController {
     double overdueAmount = allJobs
         .where((job) {
           if (job.scheduledAt == null ||
-              job.paymentStatus.toLowerCase() == 'paid' ||
+              !_isOutstandingPayment(job) ||
               job.status.toLowerCase() == 'cancelled')
             return false;
           return job.scheduledAt?.isBefore(todayStart) == true;
@@ -388,7 +395,7 @@ class HomeController extends GetxController {
         .where((job) {
           if (job.scheduledAt == null ||
               job.status.toLowerCase() == 'cancelled' ||
-              job.paymentStatus.toLowerCase() == 'paid') {
+              !_isOutstandingPayment(job)) {
             return false;
           }
           return job.scheduledAt?.isAfter(todayEnd) == true;
@@ -403,6 +410,7 @@ class HomeController extends GetxController {
       quotesAccepted: existingMetrics.quotesAccepted,
       pendingPayments: pendingPayments,
       jobsPending: jobsPendingCount,
+      jobsScheduledToday: jobsScheduledToday,
       paidToday: paidToday,
       overdueAmount: overdueAmount,
       totalSalesExpected: expectedAmount,
@@ -476,6 +484,7 @@ class HomeController extends GetxController {
         quotesAccepted: currentQuotesAcceptedCount,
         pendingPayments: currentMetrics.pendingPayments,
         jobsPending: currentMetrics.jobsPending,
+        jobsScheduledToday: currentMetrics.jobsScheduledToday,
         paidToday: currentMetrics.paidToday,
         overdueAmount: currentMetrics.overdueAmount,
         totalSalesExpected: currentMetrics.totalSalesExpected,
