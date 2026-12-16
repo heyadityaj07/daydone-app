@@ -156,6 +156,9 @@ class DebtController extends GetxController {
 
       if (!isOutstanding(remaining)) continue;
 
+      // Future work (e.g. a recurring job booked for later) is not debt yet.
+      if (!isDueForDebtList(data)) continue;
+
       final String customerId = data['customerId'] ?? 'unknown';
       final customer = customersData[customerId];
       final String customerName =

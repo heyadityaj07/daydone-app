@@ -79,6 +79,7 @@ class HomeJobModel {
   /// What is owed now (see `collectible.dart`), judged on the stored document.
   final bool isCollectible;
   final double collectibleDue;
+  final bool awaitingDeposit;
   final String? skippedReason;
   final String? skippedPhotoUrl;
   final DateTime? skippedAt;
@@ -203,6 +204,7 @@ class HomeJobModel {
     this.acceptedByClient = false, // NEW
     this.isCollectible = false,
     this.collectibleDue = 0,
+    this.awaitingDeposit = false,
     this.skippedReason,
     this.skippedPhotoUrl,
     this.skippedAt,
@@ -465,6 +467,7 @@ class HomeJobModel {
       acceptedByClient: data['acceptedByClient'] ?? false,
       isCollectible: isJobCollectible(data),
       collectibleDue: collectibleAmount(data),
+      awaitingDeposit: isAwaitingDeposit(data),
       skippedReason: data['skippedReason'],
       skippedPhotoUrl: data['skippedPhotoUrl'],
       skippedAt: _parseDate(data['skippedAt']),
@@ -775,6 +778,7 @@ class HomeJobModel {
       acceptedByClient: acceptedByClient ?? this.acceptedByClient,
       isCollectible: isCollectible,
       collectibleDue: collectibleDue,
+      awaitingDeposit: awaitingDeposit,
       skippedReason: skippedReason ?? this.skippedReason,
       skippedPhotoUrl: skippedPhotoUrl ?? this.skippedPhotoUrl,
       skippedAt: skippedAt ?? this.skippedAt,

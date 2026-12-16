@@ -75,4 +75,35 @@ void main() {
       100,
     );
   });
+
+  group('isDueForDebtList', () {
+    final now = DateTime(2026, 12, 16, 15, 30);
+    Map<String, dynamic> job(DateTime? when, [Map<String, dynamic> extra = const {}]) => {
+      'status': 'scheduled',
+      'scheduledAt': when,
+      ...extra,
+    };
+
+    test('hides future work and shows today and past', () {
+      expect(isDueForDebtList(job(DateTime(2028, 7, 20)), now: now), isFalse);
+      expect(isDueForDebtList(job(DateTime(2026, 12, 17)), now: now), isFalse);
+      expect(isDueForDebtList(job(DateTime(2026, 12, 16, 23)), now: now), isTrue);
+      expect(isDueForDebtList(job(DateTime(2026, 12, 16, 0)), now: now), isTrue);
+      expect(isDueForDebtList(job(DateTime(2025, 1, 1)), now: now), isTrue);
+    });
+
+    test('completed, undated and deposit-awaiting jobs always show', () {
+      expect(
+        isDueForDebtList(job(DateTime(2027, 1, 1), {'status': 'completed'}), now: now),
+        isTrue,
+      );
+      expect(isDueForDebtList(job(null), now: now), isTrue);
+      expect(isDueForDebtList(job(DateTime(2028, 1, 1), held()), now: now), isTrue);
+    });
+
+    test('reads strings and falls back to showing on rubbish', () {
+      expect(isDueForDebtList(job(null, {'scheduledAt': '2028-01-01T00:00:00'}), now: now), isFalse);
+      expect(isDueForDebtList(job(null, {'scheduledAt': 'garbage'}), now: now), isTrue);
+    });
+  });
 }
