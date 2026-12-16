@@ -491,13 +491,31 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
       firstDate: DateTime(2000),
       lastDate: DateTime(2100),
       builder: (context, child) {
+        // Follow the app theme. A light scheme with light-mode text on a dark
+        // card made the day numbers invisible in dark mode.
+        final primary = Colors.blue.shade600;
+        final colorScheme = theme.isDarkMode
+            ? ColorScheme.dark(
+                primary: primary,
+                onPrimary: Colors.white,
+                surface: theme.McardBackground,
+                onSurface: theme.MprimaryText,
+                surfaceContainerHighest: theme.MsecondaryBackground,
+              )
+            : ColorScheme.light(
+                primary: primary,
+                onPrimary: Colors.white,
+                surface: Colors.white,
+                onSurface: theme.MprimaryText,
+              );
         return Theme(
           data: Theme.of(context).copyWith(
-            colorScheme: ColorScheme.light(
-              primary: Colors.blue.shade600,
-              onPrimary: Colors.white,
-              surface: theme.McardBackground,
-              onSurface: theme.MprimaryText,
+            colorScheme: colorScheme,
+            datePickerTheme: DatePickerThemeData(
+              backgroundColor: colorScheme.surface,
+            ),
+            textButtonTheme: TextButtonThemeData(
+              style: TextButton.styleFrom(foregroundColor: primary),
             ),
           ),
           child: child!,
