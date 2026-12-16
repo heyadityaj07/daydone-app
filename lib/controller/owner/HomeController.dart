@@ -1,3 +1,4 @@
+import 'package:day_done/model/collectible.dart';
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -361,7 +362,14 @@ class HomeController extends GetxController {
     // Overall Status Metric 1: Pending Payments (Total outstanding from ALL jobs)
     double pendingPayments = 0.0;
     for (var job in allJobs) {
-      if (_isOutstandingPayment(job) && job.collectibleDue > 0) {
+      // Future work (e.g. recurring jobs) is not owed yet; matches the Debt List.
+      if (_isOutstandingPayment(job) &&
+          job.collectibleDue > 0 &&
+          isDueForDebtListFields(
+            status: job.status,
+            awaitingDeposit: job.awaitingDeposit,
+            scheduledAt: job.scheduledAt,
+          )) {
         pendingPayments += job.collectibleDue;
       }
     }

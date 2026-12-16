@@ -75,3 +75,46 @@ double collectibleAmount(Map<String, dynamic> job) {
       ? _unpaidDeposit(job)
       : _number(job['remainingAmount']);
 }
+
+DateTime? _asDate(dynamic value) {
+  if (value == null || value == '') return null;
+  if (value is DateTime) return value;
+  if (value is String) return DateTime.tryParse(value);
+  try {
+    final converted = (value as dynamic).toDate();
+    return converted is DateTime ? converted : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Whether a job's money is due yet, for the Debt List and the dashboard's
+/// Pending Payments. Mirrors the web's `utils/debtListDue.js`.
+///
+/// Future work (a recurring job booked for later) is not debt yet: a job counts
+/// once its scheduled day is today or earlier. Completed jobs, jobs awaiting an
+/// accepted deposit, and jobs with no usable date always count, so a real
+/// receivable is never hidden.
+bool isDueForDebtListFields({
+  required String? status,
+  required bool awaitingDeposit,
+  required DateTime? scheduledAt,
+  DateTime? now,
+}) {
+  if (status?.trim().toLowerCase() == 'completed') return true;
+  if (awaitingDeposit) return true;
+  if (scheduledAt == null) return true;
+
+  final today = now ?? DateTime.now();
+  final day = DateTime(scheduledAt.year, scheduledAt.month, scheduledAt.day);
+  final todayDay = DateTime(today.year, today.month, today.day);
+  return !day.isAfter(todayDay);
+}
+
+bool isDueForDebtList(Map<String, dynamic> job, {DateTime? now}) =>
+    isDueForDebtListFields(
+      status: job['status'] as String?,
+      awaitingDeposit: isAwaitingDeposit(job),
+      scheduledAt: _asDate(job['scheduledAt']),
+      now: now,
+    );
