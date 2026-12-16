@@ -206,7 +206,12 @@ class HomeScreen extends GetView<HomeController> {
                                     crossAxisAlignment: CrossAxisAlignment.end,
                                     children: [
                                       Text(
-                                        _gbp(controller.metrics.value.totalSalesExpected),
+                                        _gbp(
+                                          controller
+                                              .metrics
+                                              .value
+                                              .totalSalesExpected,
+                                        ),
                                         style: TextStyle(
                                           color: theme.isDarkMode
                                               ? Colors.white
@@ -396,6 +401,8 @@ class HomeScreen extends GetView<HomeController> {
                                   ? const Color(0xFF0C4D25)
                                   : const Color(0xFFDCFCE7),
                               iconColor: const Color(0xFF16A34A),
+                              loading: controller.cloudMetricsLoading.value,
+                              failed: controller.cloudMetricsFailed.value,
                             ),
                             _statCard(
                               context,
@@ -411,6 +418,8 @@ class HomeScreen extends GetView<HomeController> {
                                   ? const Color(0xFF1E3A8A)
                                   : const Color(0xFFEFF6FF),
                               iconColor: const Color(0xFF2563EB),
+                              loading: controller.cloudMetricsLoading.value,
+                              failed: controller.cloudMetricsFailed.value,
                             ),
                             _statCard(
                               context,
@@ -422,6 +431,8 @@ class HomeScreen extends GetView<HomeController> {
                                   ? const Color(0xFF4C1D95)
                                   : const Color(0xFFFAF5FF),
                               iconColor: const Color(0xFF9333EA),
+                              loading: controller.cloudMetricsLoading.value,
+                              failed: controller.cloudMetricsFailed.value,
                             ),
                             _statCard(
                               context,
@@ -433,6 +444,8 @@ class HomeScreen extends GetView<HomeController> {
                                   ? const Color(0xFF064E3B)
                                   : const Color(0xFFECFDF5),
                               iconColor: const Color(0xFF059669),
+                              loading: controller.cloudMetricsLoading.value,
+                              failed: controller.cloudMetricsFailed.value,
                             ),
                           ],
                         ),
@@ -569,6 +582,8 @@ class HomeScreen extends GetView<HomeController> {
     required IconData icon,
     required Color iconBgColor,
     required Color iconColor,
+    bool loading = false,
+    bool failed = false,
   }) {
     final theme = ThemeConfig(context);
     final isPositive = changePercentage >= 0;
@@ -625,19 +640,24 @@ class HomeScreen extends GetView<HomeController> {
             ),
           ),
           const Spacer(),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              maxLines: 1,
-              style: TextStyle(
-                color: theme.titleColor,
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
+          if (loading)
+            _PulsingPlaceholder(
+              color: theme.isDarkMode ? Colors.white24 : Colors.black12,
+            )
+          else
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                failed ? '—' : value,
+                maxLines: 1,
+                style: TextStyle(
+                  color: theme.titleColor,
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
-          ),
         ],
       ),
     );
@@ -800,6 +820,45 @@ class HomeScreen extends GetView<HomeController> {
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A softly pulsing bar shown while a value is still being fetched.
+class _PulsingPlaceholder extends StatefulWidget {
+  const _PulsingPlaceholder({required this.color});
+
+  final Color color;
+
+  @override
+  State<_PulsingPlaceholder> createState() => _PulsingPlaceholderState();
+}
+
+class _PulsingPlaceholderState extends State<_PulsingPlaceholder>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: Tween<double>(begin: 0.45, end: 1).animate(_controller),
+      child: Container(
+        height: 28,
+        width: 72,
+        decoration: BoxDecoration(
+          color: widget.color,
+          borderRadius: BorderRadius.circular(8),
         ),
       ),
     );

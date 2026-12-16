@@ -45,6 +45,13 @@ class HomeController extends GetxController {
   StreamSubscription? _authSubscription;
   int _metricsRequestId = 0;
 
+  /// The four period tiles (jobs completed, revenue, quotes) come from a
+  /// Cloud Function. Until it answers for the selected period they have no
+  /// real value, so the screen shows a placeholder instead of stale numbers.
+  final RxBool cloudMetricsLoading = true.obs;
+  final RxBool cloudMetricsFailed = false.obs;
+  String? _loadedPeriodKey;
+
   @override
   void onInit() {
     super.onInit();
@@ -421,6 +428,15 @@ class HomeController extends GetxController {
     final startDate = range['start'] ?? todayStart;
     final endDate = range['end'] ?? todayEnd;
 
+    final periodKey =
+        '${startDate.toIso8601String()}|${endDate.toIso8601String()}';
+    // A different period (or the first load) must not show the old numbers.
+    // Live refreshes of the same period keep the current values on screen.
+    if (periodKey != _loadedPeriodKey) {
+      cloudMetricsLoading.value = true;
+      cloudMetricsFailed.value = false;
+    }
+
     final periodDuration = endDate.difference(startDate);
     final prevStartDate = startOfDay(startDate.subtract(periodDuration));
     final prevEndDate = endOfDay(
@@ -432,6 +448,7 @@ class HomeController extends GetxController {
       _metricsDebounceTimer = Timer(const Duration(milliseconds: 250), () {
         _loadCloudMetrics(
           requestId,
+          periodKey,
           startDate,
           endDate,
           prevStartDate,
@@ -441,6 +458,7 @@ class HomeController extends GetxController {
     } else {
       _loadCloudMetrics(
         requestId,
+        periodKey,
         startDate,
         endDate,
         prevStartDate,
@@ -451,6 +469,7 @@ class HomeController extends GetxController {
 
   Future<void> _loadCloudMetrics(
     int requestId,
+    String periodKey,
     DateTime startDate,
     DateTime endDate,
     DateTime prevStartDate,
@@ -518,8 +537,15 @@ class HomeController extends GetxController {
           previousValue: prevQuotesAcceptedCount.toDouble(),
         ),
       );
+      _loadedPeriodKey = periodKey;
+      cloudMetricsFailed.value = false;
+      cloudMetricsLoading.value = false;
     } catch (e) {
       debugPrint("Error calling getDashboardMetrics Cloud Function: $e");
+      if (requestId == _metricsRequestId && periodKey != _loadedPeriodKey) {
+        cloudMetricsFailed.value = true;
+        cloudMetricsLoading.value = false;
+      }
     }
   }
 
