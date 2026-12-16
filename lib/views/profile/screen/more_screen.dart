@@ -160,6 +160,13 @@ class MoreScreen extends GetView<Morecontroller> {
                   Get.toNamed(Routes.holidaymanagement);
                 },
               ),
+              _buildMenuItem(
+                "Calendar Sync",
+                theme: theme,
+                onTap: () {
+                  Get.toNamed(Routes.calendarSync);
+                },
+              ),
               Obx(() {
                 final certController = Get.isRegistered<CertificateController>()
                     ? Get.find<CertificateController>()

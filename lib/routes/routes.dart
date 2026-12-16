@@ -13,6 +13,8 @@ import 'package:day_done/controller/owner/auth_controller/signincontroller.dart'
 import 'package:day_done/controller/owner/auth_controller/signup_controller.dart';
 import 'package:day_done/controller/owner/calendar/calendarcontroller.dart';
 import 'package:day_done/controller/owner/calendar/holiday_controller.dart';
+import 'package:day_done/controller/owner/settings/calendar_sync_controller.dart';
+import 'package:day_done/views/profile/screen/calendar_sync_screen.dart';
 import 'package:day_done/controller/owner/customer/CustomerDetailsController.dart';
 import 'package:day_done/controller/owner/customer/customer_maintenance_controller.dart';
 import 'package:day_done/controller/owner/customer/customerscontroller.dart';
@@ -137,6 +139,7 @@ class Routes {
   static const contactsupport = '/contactsupport';
   static const certificates = '/certificates';
   static const holidaymanagement = '/holidaymanagement';
+  static const calendarSync = '/calendarsync';
   static const profiledetailsscreen = '/profiledetailsscreen';
   static const pastemployee = '/pastemployee';
   static const employeeCertificateDetail = '/employee-certificate-detail';
@@ -405,6 +408,13 @@ class Routes {
       page: () => const ContactSupportScreen(),
       binding: BindingsBuilder(() {
         Get.lazyPut(() => ContactSupportController());
+      }),
+    ),
+    GetPage(
+      name: calendarSync,
+      page: () => const CalendarSyncScreen(),
+      binding: BindingsBuilder(() {
+        Get.lazyPut(() => CalendarSyncController());
       }),
     ),
     GetPage(
