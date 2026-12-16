@@ -7,10 +7,17 @@ import 'package:get/get.dart';
 /// No Firebase: the screen's states are driven directly.
 class _FakeController extends CalendarSyncController {
   int created = 0;
+  int resets = 0;
 
   @override
   void onInit() {
     isLoading.value = false;
+  }
+
+  @override
+  Future<void> resetLink() async {
+    resets++;
+    feedUrl.value = 'https://example.test/calendarFeed?token=abc.new';
   }
 
   @override
@@ -81,9 +88,17 @@ void main() {
     await tester.tap(find.text('Create new link'));
     await tester.pumpAndSettle();
     expect(find.text('Create a new link?'), findsOneWidget);
-    expect(c.created, 0);
+    expect(c.resets, 0);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
+    expect(c.resets, 0);
+
+    await tester.ensureVisible(find.text('Create new link'));
+    await tester.tap(find.text('Create new link'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Create new link').last);
+    await tester.pumpAndSettle();
+    expect(c.resets, 1);
     expect(c.created, 0);
   });
 }

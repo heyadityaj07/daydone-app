@@ -209,7 +209,7 @@ class CalendarSyncScreen extends GetView<CalendarSyncController> {
                                 'Your current link will stop working. You will '
                                 'need to add the new one to your calendar app.',
                             action: 'Create new link',
-                            onConfirm: controller.createLink,
+                            onConfirm: controller.resetLink,
                           ),
                   child: const Text('Create new link'),
                 ),
