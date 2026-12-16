@@ -1,3 +1,4 @@
+import 'package:day_done/widgets/skeleton.dart';
 import 'package:day_done/widgets/motion.dart';
 import 'package:day_done/configure/payment_status_color.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -491,7 +492,7 @@ class JobsScreen extends GetView<JobsController> {
                   Expanded(
                     child: Obx(() {
                       if (controller.isLoading.value) {
-                        return const Center(child: CircularProgressIndicator());
+                        return const JobListSkeleton();
                       }
 
                       if (controller.filteredJobs.isEmpty) {
