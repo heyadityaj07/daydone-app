@@ -5,6 +5,7 @@ import 'package:day_done/routes/routes.dart';
 import 'package:day_done/views/job/screen/first_job_modal.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:intl/intl.dart';
 
 import '../controller/owner/HomeController.dart';
 import '../controller/owner/NotificationController.dart';
@@ -181,7 +182,7 @@ class HomeScreen extends GetView<HomeController> {
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        "${controller.metrics.value.jobsPending}",
+                                        "${controller.metrics.value.jobsScheduledToday}",
                                         style: TextStyle(
                                           color: theme.isDarkMode
                                               ? Colors.white
@@ -205,7 +206,7 @@ class HomeScreen extends GetView<HomeController> {
                                     crossAxisAlignment: CrossAxisAlignment.end,
                                     children: [
                                       Text(
-                                        "£${controller.metrics.value.totalSalesExpected.toStringAsFixed(0)}",
+                                        _gbp(controller.metrics.value.totalSalesExpected),
                                         style: TextStyle(
                                           color: theme.isDarkMode
                                               ? Colors.white
@@ -353,7 +354,7 @@ class HomeScreen extends GetView<HomeController> {
                           child: Row(
                             children: [
                               _summaryPill(
-                                "Paid Today: £${controller.metrics.value.paidToday.toStringAsFixed(0)}",
+                                "Paid Today: ${_gbp(controller.metrics.value.paidToday)}",
                                 theme.isDarkMode
                                     ? const Color(0xFF0A2200)
                                     : const Color(0xFFF6FFED),
@@ -363,7 +364,7 @@ class HomeScreen extends GetView<HomeController> {
                               ),
                               const SizedBox(width: 12),
                               _summaryPill(
-                                "Overdue: £${controller.metrics.value.overdueAmount.toStringAsFixed(0)}",
+                                "Overdue: ${_gbp(controller.metrics.value.overdueAmount)}",
                                 theme.isDarkMode
                                     ? const Color(0xFF3E0A00)
                                     : const Color(0xFFFFF1F0),
@@ -399,7 +400,7 @@ class HomeScreen extends GetView<HomeController> {
                             _statCard(
                               context,
                               "Revenue Invoiced",
-                              "£${controller.metrics.value.revenueInvoiced.toStringAsFixed(0)}",
+                              _gbp(controller.metrics.value.revenueInvoiced),
                               controller
                                   .comparison
                                   .value
@@ -552,6 +553,14 @@ class HomeScreen extends GetView<HomeController> {
 
   /// ================= INTERNAL METHODS =================
 
+  /// Money is always shown in pounds with pence, like the web dashboard.
+  static final NumberFormat _gbpFormat = NumberFormat.currency(
+    locale: 'en_GB',
+    symbol: '£',
+    decimalDigits: 2,
+  );
+  static String _gbp(num value) => _gbpFormat.format(value);
+
   Widget _statCard(
     BuildContext context,
     String title,
@@ -592,38 +601,41 @@ class HomeScreen extends GetView<HomeController> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    color: theme.isDarkMode ? Colors.white70 : Colors.black54,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: iconBgColor,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(icon, size: 20, color: iconColor),
+          ),
+          const SizedBox(height: 10),
+          // Full title, never ellipsised: shrink slightly on narrow screens.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              title,
+              maxLines: 1,
+              style: TextStyle(
+                color: theme.isDarkMode ? Colors.white70 : Colors.black54,
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
               ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: iconBgColor,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(icon, size: 20, color: iconColor),
-              ),
-            ],
+            ),
           ),
           const Spacer(),
-          Text(
-            value,
-            style: TextStyle(
-              color: theme.titleColor,
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              maxLines: 1,
+              style: TextStyle(
+                color: theme.titleColor,
+                fontSize: 24,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ),
         ],
