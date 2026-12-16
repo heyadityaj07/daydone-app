@@ -60,6 +60,27 @@ class CalendarDailyScreen extends GetView<CalendarController> {
                         ),
                       ),
                       const SizedBox(width: 8),
+                      // Sync to the phone's calendar
+                      Pressable(
+                        onTap: () => Get.toNamed(Routes.calendarSync),
+                        child: Semantics(
+                          button: true,
+                          label: 'Sync to phone calendar',
+                          child: Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: theme.MsecondaryBackground,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              Icons.event_repeat_rounded,
+                              size: 18,
+                              color: primary,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
                       // My Holidays button
                       GestureDetector(
                         onTap: () => Get.toNamed(Routes.holiday),
