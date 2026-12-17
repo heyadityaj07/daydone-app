@@ -9,6 +9,8 @@ import 'package:day_done/configure/theme_helper.dart';
 import 'package:day_done/model/private_event.dart';
 import 'package:day_done/offlinedata/sharepreferencedata.dart';
 import 'package:day_done/services/private_event_service.dart';
+import 'package:day_done/widget/confirmation_dialog.dart';
+import 'package:day_done/widget/custom_button.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -43,6 +45,27 @@ Future<void> showTimeBlockedDialog(String message) async {
           child: const Text('OK'),
         ),
       ],
+    ),
+  );
+}
+
+/// Adds a Private Event on the calendar's selected day. Floats over the
+/// calendar so the header stays free for its own actions.
+class PrivateEventFab extends StatelessWidget {
+  final DateTime Function() date;
+
+  const PrivateEventFab({super.key, required this.date});
+
+  @override
+  Widget build(BuildContext context) => FloatingActionButton.extended(
+    heroTag: null,
+    backgroundColor: primary,
+    foregroundColor: white,
+    onPressed: () => showPrivateEventSheet(context, date: date()),
+    icon: const Icon(Icons.lock_clock_outlined, size: 20),
+    label: Text(
+      'Private Event',
+      style: outfitMedium(fontSize: 13, color: white),
     ),
   );
 }
@@ -111,9 +134,10 @@ Future<void> showPrivateEventSheet(
 }) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
+  useSafeArea: true,
   backgroundColor: ThemeConfig(context).McardBackground,
   shape: const RoundedRectangleBorder(
-    borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
   ),
   builder: (_) => _PrivateEventSheet(event: event, date: date),
 );
@@ -204,6 +228,8 @@ class _PrivateEventSheetState extends State<_PrivateEventSheet> {
       initialDate: current.isBefore(first) ? first : current,
       firstDate: first,
       lastDate: DateTime(2035, 12, 31),
+      builder: (context, child) =>
+          Theme(data: _pickerTheme(context), child: child!),
     );
     if (picked == null) return;
     final value = DateTime(
@@ -228,8 +254,8 @@ class _PrivateEventSheetState extends State<_PrivateEventSheet> {
       context: context,
       initialTime: TimeOfDay.fromDateTime(current),
       builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
-        child: child!,
+        data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: false),
+        child: Theme(data: _pickerTheme(context), child: child!),
       ),
     );
     if (picked == null) return;
@@ -336,24 +362,13 @@ class _PrivateEventSheetState extends State<_PrivateEventSheet> {
   }
 
   Future<void> _delete() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await ConfirmationDialog.show(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete event?'),
-        content: const Text(
-          'Delete this Private Event and free the blocked time?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Keep event'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete', style: TextStyle(color: Colors.red)),
-          ),
-        ],
-      ),
+      title: 'Delete event?',
+      message: 'Delete this Private Event and free the blocked time?',
+      confirmText: 'Delete',
+      cancelText: 'Keep event',
+      isDestructive: true,
     );
     if (confirmed != true || !mounted) return;
     setState(() => _saving = true);
@@ -377,162 +392,346 @@ class _PrivateEventSheetState extends State<_PrivateEventSheet> {
     }
   }
 
-  Widget _when(ThemeConfig theme, String label, DateTime value, bool isStart) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 44,
-            child: Text(
-              label,
-              style: outfitMedium(fontSize: 13, color: theme.MsecondaryText),
-            ),
-          ),
-          Expanded(
-            flex: 3,
-            child: OutlinedButton(
-              onPressed: _canManage
-                  ? () => _pickDate(value, isStart: isStart)
-                  : null,
-              child: Text(DateFormat('EEE, d MMM yyyy').format(value)),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            flex: 2,
-            child: OutlinedButton(
-              onPressed: _canManage
-                  ? () => _pickTime(value, isStart: isStart)
-                  : null,
-              child: Text(DateFormat('HH:mm').format(value)),
-            ),
-          ),
-        ],
+  ThemeData _pickerTheme(BuildContext context) {
+    final theme = ThemeConfig(context);
+    WidgetStateColor selected(Color on, Color off) =>
+        WidgetStateColor.resolveWith(
+          (states) => states.contains(WidgetState.selected) ? on : off,
+        );
+    final base = theme.isDarkMode
+        ? const ColorScheme.dark(primary: primary, onPrimary: white)
+        : const ColorScheme.light(primary: primary, onPrimary: white);
+    return Theme.of(context).copyWith(
+      colorScheme: base.copyWith(
+        secondary: primary,
+        surface: theme.McardBackground,
+        onSurface: theme.MprimaryText,
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(foregroundColor: primary),
+      ),
+      dialogTheme: DialogThemeData(backgroundColor: theme.McardBackground),
+      timePickerTheme: TimePickerThemeData(
+        backgroundColor: theme.McardBackground,
+        dayPeriodColor: selected(primary, Colors.transparent),
+        dayPeriodTextColor: selected(white, theme.MprimaryText),
       ),
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = ThemeConfig(context);
-    final text = outfitRegular(fontSize: 14, color: theme.MprimaryText);
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(
-          20,
-          20,
-          20,
-          20 + MediaQuery.of(context).viewInsets.bottom,
+  Widget _label(ThemeConfig theme, String text) => Padding(
+    padding: const EdgeInsets.only(top: 16, bottom: 8),
+    child: Text(
+      text,
+      style: outfitMedium(fontSize: 14, color: theme.MprimaryText),
+    ),
+  );
+
+  Widget _input(
+    ThemeConfig theme,
+    TextEditingController controller,
+    String hint, {
+    required int maxLength,
+    int lines = 1,
+  }) {
+    OutlineInputBorder border(Color color) => OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: color),
+    );
+    return TextField(
+      controller: controller,
+      enabled: _canManage,
+      maxLength: maxLength,
+      minLines: lines,
+      maxLines: lines,
+      textCapitalization: TextCapitalization.sentences,
+      style: outfitRegular(fontSize: 14, color: theme.MprimaryText),
+      decoration: InputDecoration(
+        hintText: hint,
+        hintStyle: outfitRegular(fontSize: 14, color: theme.MsecondaryText),
+        counterText: '',
+        filled: true,
+        fillColor: theme.MsecondaryBackground,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 12,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              widget.event == null ? 'New Private Event' : 'Private Event',
-              style: outfitBold(fontSize: 18, color: theme.MprimaryText),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Blocks availability without creating a job or sending any customer communication.',
-              style: outfitRegular(fontSize: 12, color: theme.MsecondaryText),
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 8,
-              children: [
-                ChoiceChip(
-                  label: const Text('Personal'),
-                  selected: _scope == 'personal',
-                  onSelected: _canManage
-                      ? (_) => setState(() => _scope = 'personal')
-                      : null,
+        border: border(theme.MstrokeColor),
+        enabledBorder: border(theme.MstrokeColor),
+        disabledBorder: border(theme.MstrokeColor),
+        focusedBorder: border(primary),
+      ),
+    );
+  }
+
+  Widget _scopeOption(
+    ThemeConfig theme, {
+    required String value,
+    required IconData icon,
+    required String title,
+    required String description,
+    required bool enabled,
+  }) {
+    final selected = _scope == value;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Semantics(
+        button: true,
+        selected: selected,
+        enabled: enabled,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: enabled ? () => setState(() => _scope = value) : null,
+          child: Opacity(
+            opacity: enabled || selected ? 1 : 0.45,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: selected
+                    ? primary.withValues(alpha: theme.isDarkMode ? 0.18 : 0.07)
+                    : theme.MsecondaryBackground,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: selected ? primary : theme.MstrokeColor,
+                  width: selected ? 1.5 : 1,
                 ),
-                ChoiceChip(
-                  label: const Text('Entire Business'),
-                  selected: _scope == 'business',
-                  onSelected: _canManage && _canBusiness
-                      ? (_) => setState(() => _scope = 'business')
-                      : null,
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              _scope == 'business'
-                  ? 'Blocks jobs and site visits for the whole team.'
-                  : _isOwner
-                  ? 'Blocks your jobs and site visits, and unassigned ones.'
-                  : 'Blocks jobs assigned to you.',
-              style: outfitRegular(fontSize: 12, color: theme.MsecondaryText),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _title,
-              enabled: _canManage,
-              maxLength: kPrivateEventMaxTitle,
-              style: text,
-              decoration: const InputDecoration(
-                labelText: 'Title (optional)',
-                counterText: '',
               ),
-            ),
-            const SizedBox(height: 12),
-            _when(theme, 'Start', _start, true),
-            _when(theme, 'End', _end, false),
-            TextField(
-              controller: _notes,
-              enabled: _canManage,
-              maxLength: kPrivateEventMaxNotes,
-              maxLines: 3,
-              style: text,
-              decoration: const InputDecoration(
-                labelText: 'Notes (optional, team-visible)',
-                counterText: '',
-              ),
-            ),
-            if (_error.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text(
-                _error,
-                style: outfitRegular(fontSize: 13, color: Colors.red),
-              ),
-            ],
-            const SizedBox(height: 12),
-            if (!_canManage)
-              Text(
-                'Only the creator, business owner or active manager can edit this event.',
-                style: outfitRegular(fontSize: 12, color: theme.MsecondaryText),
-              )
-            else
-              Row(
+              child: Row(
                 children: [
-                  if (widget.event != null)
-                    IconButton(
-                      onPressed: _saving ? null : _delete,
-                      icon: const Icon(Icons.delete_outline, color: Colors.red),
-                    ),
+                  Icon(
+                    icon,
+                    size: 20,
+                    color: selected ? primary : theme.MsecondaryText,
+                  ),
+                  const SizedBox(width: 12),
                   Expanded(
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: primary,
-                        foregroundColor: white,
-                      ),
-                      onPressed: _saving ? null : _save,
-                      child: Text(
-                        _saving
-                            ? 'Saving…'
-                            : widget.event == null
-                            ? 'Create Event'
-                            : 'Save Changes',
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: outfitBold(
+                            fontSize: 14,
+                            color: theme.MprimaryText,
+                          ),
+                        ),
+                        Text(
+                          description,
+                          style: outfitRegular(
+                            fontSize: 12,
+                            color: theme.MsecondaryText,
+                          ),
+                        ),
+                      ],
                     ),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(
+                    selected
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_off,
+                    size: 22,
+                    color: selected ? primary : theme.MsecondaryText,
                   ),
                 ],
               ),
-          ],
+            ),
+          ),
         ),
+      ),
+    );
+  }
+
+  Widget _field(
+    ThemeConfig theme,
+    IconData icon,
+    String value,
+    VoidCallback onTap,
+  ) => InkWell(
+    borderRadius: BorderRadius.circular(12),
+    onTap: _canManage ? onTap : null,
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+      decoration: BoxDecoration(
+        color: theme.MsecondaryBackground,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: theme.MstrokeColor),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 16, color: theme.MsecondaryText),
+          const SizedBox(width: 8),
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                value,
+                style: outfitRegular(fontSize: 14, color: theme.MprimaryText),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _when(ThemeConfig theme, DateTime value, bool isStart) => Row(
+    children: [
+      Expanded(
+        flex: 6,
+        child: _field(
+          theme,
+          Icons.calendar_today,
+          DateFormat('EEE, d MMM yyyy').format(value),
+          () => _pickDate(value, isStart: isStart),
+        ),
+      ),
+      const SizedBox(width: 10),
+      Expanded(
+        flex: 5,
+        child: _field(
+          theme,
+          Icons.access_time,
+          DateFormat('hh:mm a').format(value),
+          () => _pickTime(value, isStart: isStart),
+        ),
+      ),
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = ThemeConfig(context);
+    final muted = outfitRegular(fontSize: 12, color: theme.MsecondaryText);
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        12,
+        20,
+        20 + MediaQuery.of(context).viewInsets.bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(
+            child: Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: theme.MstrokeColor,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: primary.withValues(alpha: 0.1),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.lock_clock_outlined,
+                  color: primary,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  widget.event == null ? 'New Private Event' : 'Private Event',
+                  style: outfitBold(fontSize: 20, color: theme.MprimaryText),
+                ),
+              ),
+              IconButton(
+                onPressed: () => Navigator.pop(context),
+                tooltip: 'Close',
+                icon: Icon(Icons.close, color: theme.MsecondaryText, size: 20),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Blocks this time without creating a job or contacting customers.',
+            style: muted,
+          ),
+          Divider(height: 24, color: theme.MstrokeColor),
+          Text(
+            'Who is this for?',
+            style: outfitMedium(fontSize: 14, color: theme.MprimaryText),
+          ),
+          const SizedBox(height: 8),
+          _scopeOption(
+            theme,
+            value: 'personal',
+            icon: Icons.lock_outline,
+            title: 'Personal',
+            description: _isOwner
+                ? 'Blocks your own and unassigned work'
+                : 'Blocks jobs assigned to you',
+            enabled: _canManage,
+          ),
+          _scopeOption(
+            theme,
+            value: 'business',
+            icon: Icons.business,
+            title: 'Entire Business',
+            description: _canBusiness
+                ? 'Blocks jobs and site visits for the whole team'
+                : 'Only the owner or a manager can choose this',
+            enabled: _canManage && _canBusiness,
+          ),
+          _label(theme, 'Title (optional)'),
+          _input(
+            theme,
+            _title,
+            'e.g. Dentist appointment',
+            maxLength: kPrivateEventMaxTitle,
+          ),
+          _label(theme, 'Starts'),
+          _when(theme, _start, true),
+          _label(theme, 'Ends'),
+          _when(theme, _end, false),
+          _label(theme, 'Notes (optional)'),
+          _input(
+            theme,
+            _notes,
+            'Visible to your team',
+            maxLength: kPrivateEventMaxNotes,
+            lines: 3,
+          ),
+          if (_error.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(_error, style: outfitRegular(fontSize: 13, color: Colors.red)),
+          ],
+          const SizedBox(height: 20),
+          if (!_canManage)
+            Text(
+              'Only the creator, business owner or active manager can edit this event.',
+              style: muted,
+            )
+          else ...[
+            CustomButton(
+              text: widget.event == null ? 'Create Event' : 'Save Changes',
+              height: 48,
+              boxColor: primary,
+              isLoading: _saving,
+              onTap: _save,
+            ),
+            if (widget.event != null)
+              TextButton.icon(
+                onPressed: _saving ? null : _delete,
+                icon: const Icon(Icons.delete_outline, size: 18),
+                label: const Text('Delete event'),
+                style: TextButton.styleFrom(foregroundColor: Colors.red),
+              ),
+          ],
+        ],
       ),
     );
   }

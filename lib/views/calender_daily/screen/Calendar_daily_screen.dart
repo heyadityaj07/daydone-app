@@ -29,6 +29,9 @@ class CalendarDailyScreen extends GetView<CalendarController> {
     final theme = ThemeConfig(context);
     return Scaffold(
       backgroundColor: theme.MprimaryBackground,
+      floatingActionButton: PrivateEventFab(
+        date: () => controller.selectedDate.value,
+      ),
       body: SafeArea(
         child: Column(
           children: revealAll([
@@ -59,27 +62,6 @@ class CalendarDailyScreen extends GetView<CalendarController> {
                         () => CalendarLayoutToggle(
                           value: controller.layout.value,
                           onChanged: (v) => controller.layout.value = v,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      // New Private Event
-                      GestureDetector(
-                        onTap: () => showPrivateEventSheet(
-                          context,
-                          date: controller.selectedDate.value,
-                        ),
-                        child: Container(
-                          padding: const EdgeInsets.all(7),
-                          decoration: BoxDecoration(
-                            color: theme.MsecondaryBackground,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(
-                            Icons.lock_clock_outlined,
-                            size: 18,
-                            color: primary,
-                            semanticLabel: 'New Private Event',
-                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -443,7 +425,8 @@ class CalendarDailyScreen extends GetView<CalendarController> {
       }
 
       return ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        // Room for the floating button under the last card.
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 88),
         children: [
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
@@ -1430,7 +1413,7 @@ class CalendarDailyScreen extends GetView<CalendarController> {
       final startOfWeek = current.subtract(Duration(days: current.weekday % 7));
 
       return ListView.builder(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 88),
         itemCount: 7,
         itemBuilder: (context, index) {
           final date = startOfWeek.add(Duration(days: index));

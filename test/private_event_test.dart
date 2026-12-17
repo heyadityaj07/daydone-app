@@ -111,9 +111,9 @@ void main() {
 
   test('a multi-day event splits at midnight', () {
     final away = event(start: at(24, 14), end: at(26, 10));
-    expect(away.timeLabelFor(at(24)), '14:00 – 24:00');
+    expect(away.timeLabelFor(at(24)), '02:00 PM – 12:00 AM');
     expect(away.timeLabelFor(at(25)), 'All day');
-    expect(away.timeLabelFor(at(26)), '00:00 – 10:00');
+    expect(away.timeLabelFor(at(26)), '12:00 AM – 10:00 AM');
     expect(away.occursOn(at(27)), isFalse);
   });
 }

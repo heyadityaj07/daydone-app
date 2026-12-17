@@ -26,6 +26,9 @@ class EmployeeCalendarScreen extends GetView<EmployeeCalendarController> {
 
     return Scaffold(
       backgroundColor: theme.MprimaryBackground,
+      floatingActionButton: PrivateEventFab(
+        date: () => controller.selectedDate.value,
+      ),
       body: SafeArea(
         child: Column(
           children: [
@@ -62,26 +65,6 @@ class EmployeeCalendarScreen extends GetView<EmployeeCalendarController> {
                     () => CalendarLayoutToggle(
                       value: controller.layout.value,
                       onChanged: (v) => controller.layout.value = v,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  GestureDetector(
-                    onTap: () => showPrivateEventSheet(
-                      context,
-                      date: controller.selectedDate.value,
-                    ),
-                    child: Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: theme.MsecondaryBackground,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(
-                        Icons.lock_clock_outlined,
-                        size: 18,
-                        color: primary,
-                        semanticLabel: 'New Private Event',
-                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -368,7 +351,7 @@ class EmployeeCalendarScreen extends GetView<EmployeeCalendarController> {
     }
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
       children: [
         ...dayHolidays.map((h) => _dailyHolidayCard(h, context)),
         ...dayEvents.map((e) => PrivateEventCard(event: e, date: date)),
@@ -1004,7 +987,7 @@ class EmployeeCalendarScreen extends GetView<EmployeeCalendarController> {
     final startOfWeek = current.subtract(Duration(days: current.weekday % 7));
 
     return ListView.builder(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
       itemCount: 7,
       itemBuilder: (context, index) {
         final date = startOfWeek.add(Duration(days: index));

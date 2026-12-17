@@ -3,6 +3,7 @@
 library;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:intl/intl.dart';
 
 const String kPrivateEventDefaultTitle = 'Private Event';
 const int kPrivateEventMaxTitle = 120;
@@ -91,14 +92,12 @@ class PrivateEvent {
     return (start: start, end: end, allDay: start == from && end == to);
   }
 
-  /// "09:00 – 10:30" for [date], or "All day".
+  /// "09:00 AM – 10:30 AM" for [date], or "All day".
   String timeLabelFor(DateTime date) {
     final slice = sliceFor(date);
     if (slice.allDay) return 'All day';
-    String hm(DateTime d) =>
-        '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
-    final end = slice.end == _nextDay(date) ? '24:00' : hm(slice.end);
-    return '${hm(slice.start)} – $end';
+    final clock = DateFormat('hh:mm a');
+    return '${clock.format(slice.start)} – ${clock.format(slice.end)}';
   }
 }
 
