@@ -3,6 +3,7 @@ import 'package:day_done/configure/theme_helper.dart';
 import 'package:day_done/model/home_job_model.dart';
 import 'package:day_done/routes/routes.dart';
 import 'package:day_done/views/job/screen/first_job_modal.dart';
+import 'package:day_done/widget/today_banner.dart';
 import 'package:day_done/widgets/motion.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -152,118 +153,11 @@ class HomeScreen extends GetView<HomeController> {
                         ),
                         const SizedBox(height: 24),
 
-                        /// ---------------- DATE SELECTOR CARD (GRADIENT) ----------------
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(24),
-                          foregroundDecoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(30),
-                            gradient: RadialGradient(
-                              center: const Alignment(1.0, -1.0),
-                              radius: 1.1,
-                              colors: [
-                                Colors.white.withOpacity(0.18),
-                                Colors.white.withOpacity(0.0),
-                              ],
-                            ),
-                          ),
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [Color(0xFF4C8DF5), Color(0xFFA37CFF)],
-                            ),
-                            borderRadius: BorderRadius.circular(30),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFF4C8DF5).withOpacity(0.3),
-                                blurRadius: 20,
-                                offset: const Offset(0, 10),
-                              ),
-                            ],
-                          ),
-                          child: Column(
-                            children: [
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.all(8),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withOpacity(0.2),
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    child: Icon(
-                                      Icons.calendar_today_rounded,
-                                      color: Colors.white,
-                                      size: 20,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Text(
-                                    "Today - ${DateTime.now().day.toString().padLeft(2, '0')}/${DateTime.now().month.toString().padLeft(2, '0')}/${DateTime.now().year.toString().substring(2)}",
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 20,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 10),
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        "${controller.metrics.value.jobsScheduledToday}",
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 32,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                      Text(
-                                        "Jobs Scheduled",
-                                        style: TextStyle(
-                                          color: Colors.white70,
-                                          fontSize: 14,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  Column(
-                                    crossAxisAlignment: CrossAxisAlignment.end,
-                                    children: [
-                                      Text(
-                                        _gbp(
-                                          controller
-                                              .metrics
-                                              .value
-                                              .totalSalesExpected,
-                                        ),
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 32,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                      Text(
-                                        "Expected Revenue",
-                                        style: TextStyle(
-                                          color: Colors.white70,
-                                          fontSize: 14,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ],
+                        /// ---------------- TODAY ----------------
+                        TodayBanner(
+                          jobs: controller.metrics.value.jobsScheduledToday,
+                          revenue: _gbp(
+                            controller.metrics.value.totalSalesExpected,
                           ),
                         ),
                         const SizedBox(height: 24),

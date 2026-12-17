@@ -1,4 +1,4 @@
-import 'package:day_done/configure/frontfamily.dart';
+import 'package:day_done/widget/app_nav_bar.dart';
 import 'package:day_done/configure/theme_helper.dart';
 import 'package:day_done/controller/employees_side/emp_nav_controller.dart';
 import 'package:day_done/views/employes_Side/CustomersScreen.dart';
@@ -73,47 +73,10 @@ class EmpNavScreen extends GetView<EmoNavController> {
           index: controller.currentIndex.value,
           children: pages,
         ),
-        bottomNavigationBar: Container(
-          decoration: BoxDecoration(
-            color: theme.navBgColor,
-            borderRadius: const BorderRadius.only(
-              topLeft: Radius.circular(24),
-              topRight: Radius.circular(24),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.05),
-                blurRadius: 10,
-                offset: const Offset(0, -5),
-              ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: const BorderRadius.only(
-              topLeft: Radius.circular(24),
-              topRight: Radius.circular(24),
-            ),
-            child: BottomNavigationBar(
-              currentIndex: controller.currentIndex.value,
-              onTap: controller.changeIndex,
-              type: BottomNavigationBarType.fixed,
-              selectedItemColor: theme.activeColor,
-              backgroundColor: theme.navBgColor,
-              unselectedItemColor: theme.unselectedColor,
-              selectedLabelStyle: outfitMedium(
-                fontSize: 12,
-                color: theme.activeColor,
-              ),
-              unselectedLabelStyle: outfitRegular(
-                fontSize: 12,
-                color: theme.unselectedColor,
-              ),
-              showSelectedLabels: true,
-              showUnselectedLabels: true,
-              elevation: 0,
-              items: navItems,
-            ),
-          ),
+        bottomNavigationBar: AppNavBar(
+          currentIndex: controller.currentIndex.value,
+          onTap: controller.changeIndex,
+          items: navItems,
         ),
       );
     });
