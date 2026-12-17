@@ -2,6 +2,7 @@
 library;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:day_done/model/home_job_model.dart';
 
 DateTime? _date(dynamic value) => value is Timestamp
     ? value.toDate()
@@ -74,3 +75,29 @@ bool jobsClash(Map<String, dynamic> a, Map<String, dynamic> b) {
       (endB != null && startA >= startB && startA < endB) ||
       (endA != null && startB >= startA && startB < endA);
 }
+
+/// Only these statuses hold an employee's time, as on the web.
+const kClashStatuses = ['scheduled', 'in_progress', 'waiting'];
+
+/// The saved jobs that clash with [candidate] for any of [employeeIds].
+List<HomeJobModel> clashingJobs(
+  Map<String, dynamic> candidate,
+  Iterable<HomeJobModel> jobs,
+  Iterable<String> employeeIds, {
+  String excludeId = '',
+}) => [
+  for (final job in jobs)
+    if ((excludeId.isEmpty ||
+            (job.id != excludeId && job.jobid != excludeId)) &&
+        !job.noDateRequired &&
+        kClashStatuses.contains(job.status.toLowerCase()) &&
+        (job.assignedEmployees ?? []).any(employeeIds.contains) &&
+        jobsClash(candidate, {
+          'scheduledAt': job.scheduledAt,
+          'scheduledEndAt': job.endDate,
+          'scheduledTime': job.scheduledTime,
+          'scheduledEndTime': job.scheduledEndTime,
+          'noTimeRequired': job.noTimeRequired,
+        }))
+      job,
+];

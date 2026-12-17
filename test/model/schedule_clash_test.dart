@@ -1,3 +1,4 @@
+import 'package:day_done/model/home_job_model.dart';
 import 'package:day_done/model/schedule_clash.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -43,5 +44,24 @@ void main() {
   test('an old job stored with N/A and no time is all day', () {
     final old = {...job('00:00'), 'scheduledTime': 'N/A'};
     expect(jobsClash(old, job('12:00', '14:00')), true);
+  });
+
+  test('saved jobs: separate times pass, only booked statuses count', () {
+    HomeJobModel saved(String id, String status, String time) =>
+        HomeJobModel.fromMap({
+          'status': status,
+          'assignedEmployees': ['e1'],
+          'scheduledAt': DateTime.parse('2026-12-16T$time:00'),
+          'scheduledTime': time,
+        }, id);
+    final jobs = [
+      saved('later', 'scheduled', '15:00'),
+      saved('done', 'completed', '09:00'),
+      saved('draft', 'created', '09:00'),
+      saved('booked', 'waiting', '09:00'),
+    ];
+    expect(clashingJobs(morning, jobs, ['e1']).map((j) => j.id), ['booked']);
+    expect(clashingJobs(morning, jobs, ['e2']), isEmpty);
+    expect(clashingJobs(morning, jobs, ['e1'], excludeId: 'booked'), isEmpty);
   });
 }

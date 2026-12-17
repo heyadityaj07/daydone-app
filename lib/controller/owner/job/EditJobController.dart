@@ -7,6 +7,7 @@ import 'package:day_done/configure/color.dart';
 import 'package:day_done/configure/custom_snackbar.dart';
 import 'package:day_done/controller/owner/job/jobs_controller.dart';
 import 'package:day_done/model/home_job_model.dart';
+import 'package:day_done/model/schedule_clash.dart';
 import 'package:day_done/model/task_model.dart';
 import 'package:day_done/offlinedata/sharepreferencedata.dart';
 import 'package:day_done/services/job_reference_recycle_service.dart';
@@ -433,9 +434,13 @@ class EditJobController extends GetxController {
       dateController.text = DateFormat('dd-MM-yyyy').format(job.scheduledAt!);
       timeController.text = DateFormat('HH:mm').format(job.scheduledAt!);
     }
-    if (job.endDate != null) {
-      endTimeController.text = DateFormat('HH:mm').format(job.endDate!);
-    }
+    // A multi-day job's end date is stored as 23:59, which is not a finish time.
+    final end = job.endDate;
+    endTimeController.text =
+        job.scheduledEndTime ??
+        (end == null || (end.hour == 23 && end.minute == 59)
+            ? ''
+            : DateFormat('HH:mm').format(end));
     noTimeRequired.value = job.noTimeRequired;
 
     // No date required
@@ -1188,6 +1193,11 @@ class EditJobController extends GetxController {
         pricesIncludeVAT: pricesIncludeVAT.value,
         scheduledAt: scheduledAt,
         endDate: endDate,
+        // Kept in step with the two above; both web and app read these.
+        scheduledTime: timeController.text.isEmpty ? null : timeController.text,
+        scheduledEndTime: endTimeController.text.isEmpty
+            ? null
+            : endTimeController.text,
         // A date with no time is "any time"; web reads this flag, not "N/A".
         noTimeRequired: noDateRequired.value
             ? true
@@ -1235,6 +1245,8 @@ class EditJobController extends GetxController {
           return;
         }
       }
+
+      _editedEndDate = endDate;
 
       // ── Overlap Check ──────────────────────────────────────────────────────
       if (scheduledAt != null) {
@@ -1794,49 +1806,27 @@ class EditJobController extends GetxController {
     return false;
   }
 
+  DateTime? _editedEndDate;
+
   bool isEmployeeOverlapping(String empId, DateTime date) {
     if (noDateRequired.value) return false;
-
     if (!Get.isRegistered<JobsController>()) return false;
-    final jobsController = Get.find<JobsController>();
 
-    // In EditJobController, `date` already contains the time from `scheduledAt`
-    final newStart = date;
-    final newEnd = newStart.add(const Duration(hours: 1));
-
-    return jobsController.allJobs.any((job) {
-      // Ignore current job
-      if (job.id == jobData.value?.id) return false;
-
-      final status = job.status.toLowerCase();
-      if (status == 'completed' ||
-          status == 'cancelled' ||
-          status == 'declined' ||
-          status == 'skipped') {
-        return false;
-      }
-
-      final isAssigned = (job.assignedEmployees ?? []).contains(empId);
-      if (!isAssigned) return false;
-
-      if (job.scheduledAt == null) return false;
-
-      final existingStart = job.scheduledAt!;
-      final existingEnd =
-          job.endDate ?? existingStart.add(const Duration(hours: 1));
-
-      // If existing job was scheduled at exactly midnight (00:00) and ends at midnight,
-      // it was likely saved without a time slot. We shouldn't block.
-      if (existingStart.hour == 0 &&
-          existingStart.minute == 0 &&
-          existingEnd.hour == 0 &&
-          existingEnd.minute == 0) {
-        return false;
-      }
-
-      // Time overlap condition
-      return newStart.isBefore(existingEnd) && newEnd.isAfter(existingStart);
-    });
+    final anyTime = noTimeRequired.value || timeController.text.isEmpty;
+    // The end date can be left over from before the job was moved.
+    final end = _editedEndDate ?? jobData.value?.endDate;
+    return clashingJobs(
+      {
+        'scheduledAt': date,
+        'scheduledEndAt': end != null && end.isAfter(date) ? end : date,
+        'scheduledTime': anyTime ? null : timeController.text,
+        'scheduledEndTime': anyTime ? null : endTimeController.text,
+        'noTimeRequired': anyTime,
+      },
+      Get.find<JobsController>().allJobs,
+      [empId],
+      excludeId: jobData.value?.id ?? '',
+    ).isNotEmpty;
   }
 
   /// Checks if any assigned employee is on holiday on the given date
