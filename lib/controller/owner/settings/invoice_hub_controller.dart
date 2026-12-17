@@ -609,6 +609,13 @@ class InvoiceHubController extends GetxController {
     }
   }
 
+  /// Leaves the one-customer view opened from a job or notification.
+  void showAllCustomers() {
+    highlightCustomerId.value = '';
+    highlightJobId.value = '';
+    _applyFilters();
+  }
+
   void setSearchTerm(String value) {
     searchTerm.value = value;
     _applyFilters();

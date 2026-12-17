@@ -408,7 +408,9 @@ class InvoiceHubScreen extends GetView<InvoiceHubController> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  "TOTAL PENDING",
+                  controller.highlightCustomerId.value.isEmpty
+                      ? "TOTAL PENDING"
+                      : "CUSTOMER PENDING",
                   style: outfitTextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w800,
@@ -431,6 +433,21 @@ class InvoiceHubScreen extends GetView<InvoiceHubController> {
                     ).copyWith(letterSpacing: -0.5),
                   ),
                 ),
+                if (controller.highlightCustomerId.value.isNotEmpty)
+                  InkWell(
+                    onTap: controller.showAllCustomers,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Text(
+                        "Show all customers",
+                        style: outfitTextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF9333EA),
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),

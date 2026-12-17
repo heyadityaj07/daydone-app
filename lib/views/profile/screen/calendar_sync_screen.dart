@@ -37,7 +37,26 @@ class CalendarSyncScreen extends GetView<CalendarSyncController> {
             Expanded(
               child: Obx(() {
                 if (controller.isLoading.value) {
-                  return const Center(child: CircularProgressIndicator());
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const CircularProgressIndicator(),
+                          const SizedBox(height: 16),
+                          Text(
+                            'Checking your calendar link…',
+                            textAlign: TextAlign.center,
+                            style: outfitMedium(
+                              fontSize: 14,
+                              color: theme.MprimaryText,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
                 }
                 return SingleChildScrollView(
                   padding: const EdgeInsets.all(20),
