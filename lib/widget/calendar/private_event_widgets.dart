@@ -49,25 +49,48 @@ Future<void> showTimeBlockedDialog(String message) async {
   );
 }
 
-/// Adds a Private Event on the calendar's selected day. Floats over the
-/// calendar so the header stays free for its own actions.
-class PrivateEventFab extends StatelessWidget {
+/// Adds a Private Event on the calendar's selected day.
+class PrivateEventButton extends StatelessWidget {
   final DateTime Function() date;
 
-  const PrivateEventFab({super.key, required this.date});
+  const PrivateEventButton({super.key, required this.date});
 
   @override
-  Widget build(BuildContext context) => FloatingActionButton.extended(
-    heroTag: null,
-    backgroundColor: primary,
-    foregroundColor: white,
-    onPressed: () => showPrivateEventSheet(context, date: date()),
-    icon: const Icon(Icons.lock_clock_outlined, size: 20),
-    label: Text(
-      'Private Event',
-      style: outfitMedium(fontSize: 13, color: white),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final theme = ThemeConfig(context);
+    // Shorter on small phones and large text, so the field beside it stays usable.
+    final compact =
+        MediaQuery.sizeOf(context).width < 360 ||
+        MediaQuery.textScalerOf(context).scale(10) > 11.5;
+    return Semantics(
+      button: true,
+      label: 'New Private Event',
+      excludeSemantics: true,
+      child: Material(
+        color: theme.MsecondaryBackground,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => showPrivateEventSheet(context, date: date()),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.add, size: 18, color: primary),
+                const SizedBox(width: 4),
+                Text(
+                  compact ? 'Private' : 'Private Event',
+                  style: outfitMedium(fontSize: 13, color: primary),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class PrivateEventCard extends StatelessWidget {

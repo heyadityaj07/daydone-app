@@ -26,9 +26,6 @@ class EmployeeCalendarScreen extends GetView<EmployeeCalendarController> {
 
     return Scaffold(
       backgroundColor: theme.MprimaryBackground,
-      floatingActionButton: PrivateEventFab(
-        date: () => controller.selectedDate.value,
-      ),
       body: SafeArea(
         child: Column(
           children: [
@@ -92,23 +89,33 @@ class EmployeeCalendarScreen extends GetView<EmployeeCalendarController> {
             // ── SEARCH BAR ────────────────────────────────────────────────────
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: TextField(
-                onChanged: (v) => controller.searchQuery.value = v,
-                decoration: InputDecoration(
-                  hintText: 'Search jobs, customers...',
-                  prefixIcon: const Icon(Icons.search, size: 20),
-                  filled: true,
-                  fillColor: theme.McardBackground,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 0),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: theme.MstrokeColor),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      onChanged: (v) => controller.searchQuery.value = v,
+                      decoration: InputDecoration(
+                        hintText: 'Search jobs, customers...',
+                        prefixIcon: const Icon(Icons.search, size: 20),
+                        filled: true,
+                        fillColor: theme.McardBackground,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 0),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(color: theme.MstrokeColor),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(color: theme.MstrokeColor),
+                        ),
+                      ),
+                    ),
                   ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: theme.MstrokeColor),
+                  const SizedBox(width: 8),
+                  PrivateEventButton(
+                    date: () => controller.selectedDate.value,
                   ),
-                ),
+                ],
               ),
             ),
 
@@ -351,7 +358,7 @@ class EmployeeCalendarScreen extends GetView<EmployeeCalendarController> {
     }
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
+      padding: const EdgeInsets.all(16),
       children: [
         ...dayHolidays.map((h) => _dailyHolidayCard(h, context)),
         ...dayEvents.map((e) => PrivateEventCard(event: e, date: date)),
@@ -987,7 +994,7 @@ class EmployeeCalendarScreen extends GetView<EmployeeCalendarController> {
     final startOfWeek = current.subtract(Duration(days: current.weekday % 7));
 
     return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
+      padding: const EdgeInsets.all(16),
       itemCount: 7,
       itemBuilder: (context, index) {
         final date = startOfWeek.add(Duration(days: index));
