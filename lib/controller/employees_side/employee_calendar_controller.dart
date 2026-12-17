@@ -2,6 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:day_done/configure/custom_snackbar.dart';
 import 'package:day_done/model/home_job_model.dart';
 import 'package:day_done/model/holiday_request_model.dart';
+import 'package:day_done/model/private_event.dart';
+import 'package:day_done/services/private_event_service.dart';
 import 'package:day_done/model/site_visit_model.dart';
 import 'package:day_done/offlinedata/sharepreferencedata.dart';
 import 'package:day_done/widget/calendar/calendar_entry.dart';
@@ -17,6 +19,7 @@ class EmployeeCalendarController extends GetxController {
   final RxList<HomeJobModel> jobs = <HomeJobModel>[].obs;
   final RxList<Map<String, dynamic>> tasks = <Map<String, dynamic>>[].obs;
   final RxList<SiteVisit> siteVisits = <SiteVisit>[].obs;
+  final RxList<PrivateEvent> privateEvents = <PrivateEvent>[].obs;
   final RxList<HolidayRequest> approvedHolidays = <HolidayRequest>[].obs;
   final RxList<Map<String, dynamic>> employees = <Map<String, dynamic>>[].obs;
 
@@ -43,6 +46,9 @@ class EmployeeCalendarController extends GetxController {
       _listenToSiteVisits();
       _listenToApprovedHolidays();
       _fetchEmployees();
+      _unsubs.add(
+        PrivateEventService.listen(tenantId, privateEvents.assignAll),
+      );
     }
   }
 
@@ -53,6 +59,10 @@ class EmployeeCalendarController extends GetxController {
     }
     super.onClose();
   }
+
+  List<PrivateEvent> getPrivateEventsForDate(DateTime date) =>
+      privateEvents.where((e) => e.occursOn(date)).toList()
+        ..sort((a, b) => a.startAt.compareTo(b.startAt));
 
   // ── Listeners ──────────────────────────────────────────────────────────────
 

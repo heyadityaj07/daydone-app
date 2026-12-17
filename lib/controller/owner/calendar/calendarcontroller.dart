@@ -3,6 +3,8 @@ import 'package:day_done/configure/custom_snackbar.dart';
 import 'package:day_done/controller/owner/settings/site_visit_calendar_controller.dart';
 import 'package:day_done/model/holiday_request_model.dart';
 import 'package:day_done/model/home_job_model.dart';
+import 'package:day_done/model/private_event.dart';
+import 'package:day_done/services/private_event_service.dart';
 import 'package:day_done/model/site_visit_model.dart';
 import 'package:day_done/offlinedata/sharepreferencedata.dart';
 import 'package:day_done/routes/routes.dart';
@@ -24,6 +26,7 @@ class CalendarController extends GetxController {
   final RxList<SiteVisit> siteVisits = <SiteVisit>[].obs;
   final RxList<SiteVisitSlotModel> siteVisitSlots = <SiteVisitSlotModel>[].obs;
   final RxList<HolidayRequest> holidays = <HolidayRequest>[].obs;
+  final RxList<PrivateEvent> privateEvents = <PrivateEvent>[].obs;
 
   // ═══════════════════════════════════════════════════
   // VIEW STATE
@@ -73,6 +76,9 @@ class CalendarController extends GetxController {
       _listenToSiteVisits();
       _listenToSiteVisitSlots();
       _listenToHolidays();
+      _unsubs.add(
+        PrivateEventService.listen(tenantId, privateEvents.assignAll),
+      );
     }
     // Auto-load tasks when selectedJob changes
     ever(selectedJob, (_) => _loadJobTasks());
@@ -660,6 +666,19 @@ class CalendarController extends GetxController {
       return list.where((h) => h.employeeId == selectedEmployee.value).toList();
     }
     return list;
+  }
+
+  /// With one person selected: the whole-business events and their own.
+  List<PrivateEvent> getPrivateEventsForDate(DateTime date) {
+    final who = selectedEmployee.value;
+    return privateEvents
+        .where(
+          (e) =>
+              e.occursOn(date) &&
+              (who == 'all' || e.isBusiness || e.createdBy == who),
+        )
+        .toList()
+      ..sort((a, b) => a.startAt.compareTo(b.startAt));
   }
 
   int getHolidayCountForDate(DateTime date) => getHolidaysForDate(date).length;

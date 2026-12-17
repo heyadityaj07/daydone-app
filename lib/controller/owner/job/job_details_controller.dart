@@ -1,3 +1,6 @@
+import 'package:day_done/model/private_event.dart';
+import 'package:day_done/services/private_event_service.dart';
+import 'package:day_done/widget/calendar/private_event_widgets.dart';
 import 'package:day_done/model/schedule_clash.dart';
 import 'package:day_done/configure/payment_status_color.dart';
 import 'package:day_done/model/money.dart';
@@ -290,6 +293,11 @@ class JobDetailsController extends GetxController {
           }
         }
       }
+    }
+    final blocked = await _blockReasonForEdits(currentJob);
+    if (blocked != null) {
+      await showTimeBlockedDialog(blocked);
+      return false;
     }
     isSavingChanges.value = true;
 
@@ -1964,6 +1972,22 @@ class JobDetailsController extends GetxController {
             if (proceed != true) return;
           }
         }
+      }
+    }
+
+    final currentStatus = job.status.toLowerCase();
+    if (!job.isSiteVisit &&
+        (currentStatus == 'cancelled' || currentStatus == 'skipped') &&
+        !['cancelled', 'skipped'].contains(newStatus.toLowerCase())) {
+      final stored = await PrivateEventService.storedJob(job.id);
+      final blocked = await PrivateEventService.jobBlockReason({
+        ...?stored,
+        ..._unsavedFields,
+        'status': newStatus,
+      }, previous: stored);
+      if (blocked != null) {
+        await showTimeBlockedDialog(blocked);
+        return;
       }
     }
 
@@ -5778,7 +5802,30 @@ class JobDetailsController extends GetxController {
 
       WriteBatch batch = _db.batch();
 
+      var events = const <PrivateEvent>[];
+      try {
+        events = await PrivateEventService.fetch(job.tenantId);
+      } catch (e) {
+        debugPrint('Private Event check failed: $e');
+      }
+      var blockedDates = 0;
+
       for (DateTime nextDate in nextDates) {
+        if (blockingJobConflicts({
+          ...template,
+          'scheduledAt': DateTime(
+            nextDate.year,
+            nextDate.month,
+            nextDate.day,
+            scheduledAtSafe.hour,
+            scheduledAtSafe.minute,
+          ),
+          'scheduledEndAt': null,
+          'scheduledDate': null,
+        }, events).isNotEmpty) {
+          blockedDates++;
+          continue;
+        }
         final formattedNumber = isCustomMode
             ? nextNumber.toString()
             : nextNumber.toString().padLeft(
@@ -5875,8 +5922,10 @@ class JobDetailsController extends GetxController {
 
       AppSnackbar().show(
         title: "Series Scheduled",
-        message: "The recurring series has been successfully generated.",
-        type: SnackType.success,
+        message: blockedDates == 0
+            ? "The recurring series has been successfully generated."
+            : "$blockedDates date${blockedDates == 1 ? '' : 's'} left out: blocked by a Private Event.",
+        type: blockedDates == 0 ? SnackType.success : SnackType.warning,
       );
     } catch (e) {
       debugPrint("Error creating recurring series: $e");
@@ -6074,6 +6123,31 @@ class JobDetailsController extends GetxController {
     }
 
     return conflicts;
+  }
+
+  /// Why the unsaved edits cannot be saved over a Private Event, or null.
+  Future<String?> _blockReasonForEdits(HomeJobModel? job) async {
+    const scheduleFields = [
+      'scheduledAt',
+      'endDate',
+      'noTimeRequired',
+      'noDateRequired',
+      'assignedEmployees',
+      'status',
+    ];
+    if (job == null ||
+        job.isSiteVisit ||
+        !scheduleFields.any(_unsavedFields.containsKey)) {
+      return null;
+    }
+    final stored = await PrivateEventService.storedJob(job.id);
+    return PrivateEventService.jobBlockReason({
+      ...?stored,
+      ..._unsavedFields,
+      if (_unsavedFields.containsKey('scheduledAt')) 'scheduledDate': null,
+      if (_unsavedFields.containsKey('endDate'))
+        'scheduledEndAt': _unsavedFields['endDate'],
+    }, previous: stored);
   }
 
   /// The fields of [job] the clash rules read.
@@ -6513,6 +6587,15 @@ class JobDetailsController extends GetxController {
         );
       } else {
         schedAt = DateTime(date.year, date.month, date.day);
+      }
+      final blocked = await PrivateEventService.siteVisitBlockReason(
+        scheduledAt: schedAt,
+        noTimeRequired: noTimeRequired ?? job.noTimeRequired,
+        assignedEmployees: job.assignedEmployees,
+      );
+      if (blocked != null) {
+        await showTimeBlockedDialog(blocked);
+        return;
       }
       updates['siteVisitDate'] = Timestamp.fromDate(schedAt);
       // Web keeps site visit cards free of scheduledAt; clear older values.

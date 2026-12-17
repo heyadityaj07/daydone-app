@@ -1,3 +1,5 @@
+import 'package:day_done/services/private_event_service.dart';
+import 'package:day_done/widget/calendar/private_event_widgets.dart';
 import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:day_done/configure/custom_snackbar.dart';
@@ -158,6 +160,26 @@ class AddSiteVisitController extends GetxController {
     if (tenantId.isEmpty) {
       _showError("Session expired. Please login again.");
       return;
+    }
+
+    if (!isOpenSlot.value) {
+      final d = scheduledDate.value!;
+      final t = noTimeRequired.value ? null : scheduledTime.value;
+      final blocked = await PrivateEventService.siteVisitBlockReason(
+        tenantId: tenantId,
+        scheduledAt: DateTime(
+          d.year,
+          d.month,
+          d.day,
+          t?.hour ?? 0,
+          t?.minute ?? 0,
+        ),
+        noTimeRequired: noTimeRequired.value,
+      );
+      if (blocked != null) {
+        await showTimeBlockedDialog(blocked);
+        return;
+      }
     }
 
     isLoading.value = true;

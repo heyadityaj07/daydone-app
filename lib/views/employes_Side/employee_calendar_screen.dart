@@ -8,6 +8,7 @@ import 'package:day_done/model/site_visit_model.dart';
 import 'package:day_done/routes/routes.dart';
 import 'package:day_done/widget/calendar/calendar_entry.dart';
 import 'package:day_done/widget/calendar/calendar_layout_toggle.dart';
+import 'package:day_done/widget/calendar/private_event_widgets.dart';
 import 'package:day_done/widget/calendar/schedule_month_view.dart';
 import 'package:day_done/widget/calendar/time_grid_view.dart';
 import 'package:flutter/material.dart';
@@ -88,23 +89,33 @@ class EmployeeCalendarScreen extends GetView<EmployeeCalendarController> {
             // ── SEARCH BAR ────────────────────────────────────────────────────
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: TextField(
-                onChanged: (v) => controller.searchQuery.value = v,
-                decoration: InputDecoration(
-                  hintText: 'Search jobs, customers...',
-                  prefixIcon: const Icon(Icons.search, size: 20),
-                  filled: true,
-                  fillColor: theme.McardBackground,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 0),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: theme.MstrokeColor),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      onChanged: (v) => controller.searchQuery.value = v,
+                      decoration: InputDecoration(
+                        hintText: 'Search jobs, customers...',
+                        prefixIcon: const Icon(Icons.search, size: 20),
+                        filled: true,
+                        fillColor: theme.McardBackground,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 0),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(color: theme.MstrokeColor),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(color: theme.MstrokeColor),
+                        ),
+                      ),
+                    ),
                   ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: theme.MstrokeColor),
+                  const SizedBox(width: 8),
+                  PrivateEventButton(
+                    date: () => controller.selectedDate.value,
                   ),
-                ),
+                ],
               ),
             ),
 
@@ -182,6 +193,7 @@ class EmployeeCalendarScreen extends GetView<EmployeeCalendarController> {
             // ── CONTENT AREA ──────────────────────────────────────────────────
             Expanded(
               child: Obx(() {
+                controller.privateEvents.toList();
                 if (controller.isLoading.value) {
                   return const Center(child: CircularProgressIndicator());
                 }
@@ -271,6 +283,13 @@ class EmployeeCalendarScreen extends GetView<EmployeeCalendarController> {
       entries: [
         for (final holiday in controller.getHolidaysForDate(date))
           CalendarEntry.holiday(holiday),
+        for (final event in controller.getPrivateEventsForDate(date))
+          CalendarEntry.privateEvent(
+            event,
+            date,
+            onTap: () =>
+                showPrivateEventSheet(Get.context!, event: event, date: date),
+          ),
         for (final visit in controller.getSiteVisitsForDate(date))
           CalendarEntry.siteVisit(
             visit,
@@ -309,8 +328,12 @@ class EmployeeCalendarScreen extends GetView<EmployeeCalendarController> {
     final dayJobs = controller.getJobsForDate(date);
     final daySiteVisits = controller.getSiteVisitsForDate(date);
     final dayHolidays = controller.getHolidaysForDate(date);
+    final dayEvents = controller.getPrivateEventsForDate(date);
 
-    if (dayJobs.isEmpty && daySiteVisits.isEmpty && dayHolidays.isEmpty) {
+    if (dayJobs.isEmpty &&
+        daySiteVisits.isEmpty &&
+        dayHolidays.isEmpty &&
+        dayEvents.isEmpty) {
       return Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -338,6 +361,7 @@ class EmployeeCalendarScreen extends GetView<EmployeeCalendarController> {
       padding: const EdgeInsets.all(16),
       children: [
         ...dayHolidays.map((h) => _dailyHolidayCard(h, context)),
+        ...dayEvents.map((e) => PrivateEventCard(event: e, date: date)),
         ...daySiteVisits.map((sv) => _siteVisitCard(sv, context)),
         ...dayJobs.map((job) => _dailyJobCard(job, context)),
       ],
@@ -977,6 +1001,7 @@ class EmployeeCalendarScreen extends GetView<EmployeeCalendarController> {
         final dayJobs = controller.getJobsForDate(date);
         final isToday = isSameDay(date, DateTime.now());
         final remainingTasks = controller.getIncompleteTasksCountForDate(date);
+        final eventCount = controller.getPrivateEventsForDate(date).length;
 
         return GestureDetector(
           onTap: () {
@@ -1034,6 +1059,14 @@ class EmployeeCalendarScreen extends GetView<EmployeeCalendarController> {
                           color: theme.MprimaryText,
                         ),
                       ),
+                      if (eventCount > 0)
+                        Text(
+                          '$eventCount private event${eventCount != 1 ? 's' : ''}',
+                          style: outfitRegular(
+                            fontSize: 13,
+                            color: kPrivateEventColor,
+                          ),
+                        ),
                       Text(
                         dayJobs.isEmpty
                             ? 'No jobs scheduled'
@@ -1179,6 +1212,17 @@ class EmployeeCalendarScreen extends GetView<EmployeeCalendarController> {
                           shape: BoxShape.circle,
                         ),
                       ),
+                    if (controller.getPrivateEventsForDate(day).isNotEmpty) ...[
+                      const SizedBox(width: 2),
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: isSelected ? white : kPrivateEventColor,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

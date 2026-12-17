@@ -3,13 +3,15 @@ import 'package:day_done/configure/theme_helper.dart';
 import 'package:day_done/model/calendar_time_grid.dart';
 import 'package:day_done/model/holiday_request_model.dart';
 import 'package:day_done/model/home_job_model.dart';
+import 'package:day_done/model/private_event.dart';
 import 'package:day_done/model/site_visit_model.dart';
+import 'package:day_done/widget/calendar/private_event_widgets.dart';
 import 'package:flutter/material.dart';
 
 const Color kSiteVisitColor = Color(0xFF7C3AED);
 const Color kHolidayColor = Color(0xFF10B981);
 
-enum CalendarEntryKind { holiday, siteVisit, job }
+enum CalendarEntryKind { holiday, privateEvent, siteVisit, job }
 
 /// One thing on the schedule calendar, ready to draw.
 class CalendarEntry {
@@ -124,6 +126,31 @@ class CalendarEntry {
       bounds: const TimeBounds.allDay(multiDay: true),
       color: kHolidayColor,
       icon: Icons.beach_access_rounded,
+      onTap: onTap,
+    );
+  }
+
+  factory CalendarEntry.privateEvent(
+    PrivateEvent event,
+    DateTime date, {
+    VoidCallback? onTap,
+  }) {
+    final slice = event.sliceFor(date);
+    int minutes(DateTime d) => d.hour * 60 + d.minute;
+    return CalendarEntry(
+      id: 'private-${event.id}',
+      kind: CalendarEntryKind.privateEvent,
+      title: event.title,
+      subtitle: event.isBusiness ? 'Entire business' : 'Personal',
+      bounds: slice.allDay
+          ? const TimeBounds.allDay(multiDay: true)
+          : TimeBounds.timed(
+              minutes(slice.start),
+              slice.end.day == slice.start.day ? minutes(slice.end) : 24 * 60,
+              hasExplicitEnd: true,
+            ),
+      color: kPrivateEventColor,
+      icon: event.isBusiness ? Icons.business : Icons.lock_outline,
       onTap: onTap,
     );
   }
