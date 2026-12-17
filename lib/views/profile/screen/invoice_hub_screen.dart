@@ -7,6 +7,7 @@ import 'package:day_done/configure/theme_helper.dart';
 import 'package:day_done/controller/owner/settings/invoice_hub_controller.dart';
 import 'package:day_done/extenstion/size_box.dart';
 import 'package:day_done/model/xero_sync_state.dart';
+import 'package:day_done/widget/invoice_hub_summary.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -48,21 +49,21 @@ class InvoiceHubScreen extends GetView<InvoiceHubController> {
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        child: Obx(
-                          () => _buildTotalPendingMetricCard(
-                            context,
-                            amount: controller.totalOverallPending,
-                          ),
-                        ),
-                      ),
-                      12.width,
-                      _buildSortDropdown(context),
-                    ],
-                  ),
+                  child: Obx(() {
+                    final onlyOne =
+                        controller.highlightCustomerId.value.isNotEmpty;
+                    final groups = controller.customerGroups;
+                    return InvoiceHubSummary(
+                      amount: controller.totalOverallPending,
+                      customerName: onlyOne
+                          ? (groups.isEmpty
+                                ? 'one customer'
+                                : groups.first.customerName)
+                          : null,
+                      onShowAll: controller.showAllCustomers,
+                      sort: _buildSortDropdown(context),
+                    );
+                  }),
                 ),
               ),
 
@@ -358,97 +359,6 @@ class InvoiceHubScreen extends GetView<InvoiceHubController> {
                 fontWeight: FontWeight.w900,
                 color: theme.titleColor,
               ).copyWith(letterSpacing: -0.5),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTotalPendingMetricCard(
-    BuildContext context, {
-    required double amount,
-  }) {
-    final theme = ThemeConfig(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: BoxDecoration(
-        color: theme.cardBg,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: theme.dividerColor, width: 0.8),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: theme.isDarkMode
-                  ? const Color(0xFF9333EA).withValues(alpha: 0.2)
-                  : const Color(0xFFF3E8FF),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: const Icon(
-              Icons.currency_pound_rounded,
-              color: Color(0xFF9333EA),
-              size: 22,
-            ),
-          ),
-          12.width,
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  controller.highlightCustomerId.value.isEmpty
-                      ? "TOTAL PENDING"
-                      : "CUSTOMER PENDING",
-                  style: outfitTextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    color: theme.subtitleColor,
-                  ).copyWith(letterSpacing: 1),
-                ),
-                2.height,
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    NumberFormat.currency(
-                      locale: "en_GB",
-                      symbol: "£",
-                    ).format(amount),
-                    style: outfitTextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w900,
-                      color: theme.titleColor,
-                    ).copyWith(letterSpacing: -0.5),
-                  ),
-                ),
-                if (controller.highlightCustomerId.value.isNotEmpty)
-                  InkWell(
-                    onTap: controller.showAllCustomers,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Text(
-                        "Show all customers",
-                        style: outfitTextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF9333EA),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
             ),
           ),
         ],
