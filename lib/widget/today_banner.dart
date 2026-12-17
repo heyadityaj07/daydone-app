@@ -56,9 +56,11 @@ class TodayBanner extends StatelessWidget {
                     Expanded(child: _details()),
                     if (art)
                       const ExcludeSemantics(
-                        child: CustomPaint(
-                          size: Size(88, 104),
-                          painter: _ClipboardPainter(),
+                        child: RepaintBoundary(
+                          child: CustomPaint(
+                            size: Size(88, 104),
+                            painter: _ClipboardPainter(),
+                          ),
                         ),
                       )
                     else

@@ -3,6 +3,7 @@ import 'package:day_done/configure/theme_helper.dart';
 import 'package:day_done/model/home_job_model.dart';
 import 'package:day_done/routes/routes.dart';
 import 'package:day_done/views/job/screen/first_job_modal.dart';
+import 'package:day_done/widget/stat_card.dart';
 import 'package:day_done/widget/today_banner.dart';
 import 'package:day_done/widgets/motion.dart';
 import 'package:flutter/material.dart';
@@ -311,65 +312,43 @@ class HomeScreen extends GetView<HomeController> {
                         /// ---------------- STATS GRID ----------------
                         GridView.count(
                           crossAxisCount: 2,
-                          crossAxisSpacing: 16,
-                          mainAxisSpacing: 16,
+                          crossAxisSpacing: 14,
+                          mainAxisSpacing: 14,
                           shrinkWrap: true,
+                          padding: EdgeInsets.zero,
                           physics: const NeverScrollableScrollPhysics(),
-                          childAspectRatio: 1.25,
+                          // Taller tiles for larger text.
+                          childAspectRatio:
+                              1.18 /
+                              MediaQuery.textScalerOf(
+                                context,
+                              ).scale(1).clamp(1.0, 1.5),
                           children: [
-                            _statCard(
-                              context,
-                              "Jobs Completed",
-                              "${controller.metrics.value.jobsCompleted}",
-                              controller.comparison.value.jobsCompleted.change,
-                              icon: Icons.check_circle_outline_rounded,
-                              iconBgColor: theme.isDarkMode
-                                  ? const Color(0xFF0C4D25)
-                                  : const Color(0xFFDCFCE7),
-                              iconColor: const Color(0xFF16A34A),
+                            StatCard(
+                              title: "Jobs Completed",
+                              value: "${controller.metrics.value.jobsCompleted}",
+                              art: StatArt.completed,
                               loading: controller.cloudMetricsLoading.value,
                               failed: controller.cloudMetricsFailed.value,
                             ),
-                            _statCard(
-                              context,
-                              "Revenue Invoiced",
-                              _gbp(controller.metrics.value.revenueInvoiced),
-                              controller
-                                  .comparison
-                                  .value
-                                  .revenueInvoiced
-                                  .change,
-                              icon: Icons.check_circle_outline_rounded,
-                              iconBgColor: theme.isDarkMode
-                                  ? const Color(0xFF1E3A8A)
-                                  : const Color(0xFFEFF6FF),
-                              iconColor: const Color(0xFF2563EB),
+                            StatCard(
+                              title: "Revenue Invoiced",
+                              value: _gbp(controller.metrics.value.revenueInvoiced),
+                              art: StatArt.invoiced,
                               loading: controller.cloudMetricsLoading.value,
                               failed: controller.cloudMetricsFailed.value,
                             ),
-                            _statCard(
-                              context,
-                              "Quotes Sent",
-                              "${controller.metrics.value.quotesSent}",
-                              controller.comparison.value.quotesSent.change,
-                              icon: Icons.receipt_long_rounded,
-                              iconBgColor: theme.isDarkMode
-                                  ? const Color(0xFF4C1D95)
-                                  : const Color(0xFFFAF5FF),
-                              iconColor: const Color(0xFF9333EA),
+                            StatCard(
+                              title: "Quotes Sent",
+                              value: "${controller.metrics.value.quotesSent}",
+                              art: StatArt.sent,
                               loading: controller.cloudMetricsLoading.value,
                               failed: controller.cloudMetricsFailed.value,
                             ),
-                            _statCard(
-                              context,
-                              "Quotes Accepted",
-                              "${controller.metrics.value.quotesAccepted}",
-                              controller.comparison.value.quotesAccepted.change,
-                              icon: Icons.assignment_turned_in_rounded,
-                              iconBgColor: theme.isDarkMode
-                                  ? const Color(0xFF064E3B)
-                                  : const Color(0xFFECFDF5),
-                              iconColor: const Color(0xFF059669),
+                            StatCard(
+                              title: "Quotes Accepted",
+                              value: "${controller.metrics.value.quotesAccepted}",
+                              art: StatArt.accepted,
                               loading: controller.cloudMetricsLoading.value,
                               failed: controller.cloudMetricsFailed.value,
                             ),
@@ -480,105 +459,6 @@ class HomeScreen extends GetView<HomeController> {
     decimalDigits: 2,
   );
   static String _gbp(num value) => _gbpFormat.format(value);
-
-  Widget _statCard(
-    BuildContext context,
-    String title,
-    String value,
-    double changePercentage, {
-    required IconData icon,
-    required Color iconBgColor,
-    required Color iconColor,
-    bool loading = false,
-    bool failed = false,
-  }) {
-    final theme = ThemeConfig(context);
-    final isPositive = changePercentage >= 0;
-    final changeColor = isPositive
-        ? const Color(0xFF16A34A)
-        : const Color(0xFFDC2626); // text-green-600 or text-red-600
-    final changeText =
-        "${isPositive ? '+' : ''}${changePercentage.toStringAsFixed(1)}%";
-    final changeIcon = isPositive
-        ? Icons.arrow_upward_rounded
-        : Icons.arrow_downward_rounded;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color.alphaBlend(
-              iconColor.withOpacity(theme.isDarkMode ? 0.10 : 0.06),
-              theme.isDarkMode ? darkblack : Colors.white,
-            ),
-            theme.isDarkMode ? darkblack : Colors.white,
-          ],
-        ),
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          if (!theme.isDarkMode)
-            BoxShadow(
-              color: Colors.black.withOpacity(0.05),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
-        ],
-        border: Border.all(
-          color: theme.isDarkMode ? darkStrokeColor : Colors.transparent,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: iconBgColor,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(icon, size: 20, color: iconColor),
-          ),
-          const SizedBox(height: 10),
-          // Full title, never ellipsised: shrink slightly on narrow screens.
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              title,
-              maxLines: 1,
-              style: TextStyle(
-                color: theme.isDarkMode ? Colors.white70 : Colors.black54,
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-          const Spacer(),
-          if (loading)
-            _PulsingPlaceholder(
-              color: theme.isDarkMode ? Colors.white24 : Colors.black12,
-            )
-          else
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                failed ? '—' : value,
-                maxLines: 1,
-                style: TextStyle(
-                  color: theme.titleColor,
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
 
   Widget _sectionIcon(IconData icon) => Container(
     padding: const EdgeInsets.all(6),
@@ -796,45 +676,6 @@ class HomeScreen extends GetView<HomeController> {
               ],
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-/// A softly pulsing bar shown while a value is still being fetched.
-class _PulsingPlaceholder extends StatefulWidget {
-  const _PulsingPlaceholder({required this.color});
-
-  final Color color;
-
-  @override
-  State<_PulsingPlaceholder> createState() => _PulsingPlaceholderState();
-}
-
-class _PulsingPlaceholderState extends State<_PulsingPlaceholder>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 900),
-  )..repeat(reverse: true);
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return FadeTransition(
-      opacity: Tween<double>(begin: 0.45, end: 1).animate(_controller),
-      child: Container(
-        height: 28,
-        width: 72,
-        decoration: BoxDecoration(
-          color: widget.color,
-          borderRadius: BorderRadius.circular(8),
         ),
       ),
     );

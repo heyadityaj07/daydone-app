@@ -3,7 +3,7 @@ import 'package:day_done/configure/theme_helper.dart';
 import 'package:flutter/material.dart';
 
 /// The floating bottom bar used by the owner and employee shells.
-class AppNavBar extends StatelessWidget {
+class AppNavBar extends StatefulWidget {
   const AppNavBar({
     super.key,
     required this.items,
@@ -16,8 +16,43 @@ class AppNavBar extends StatelessWidget {
   final ValueChanged<int> onTap;
 
   @override
+  State<AppNavBar> createState() => _AppNavBarState();
+}
+
+class _AppNavBarState extends State<AppNavBar>
+    with SingleTickerProviderStateMixin {
+  /// Where the pill is, in tabs: 1.5 is halfway between the second and third.
+  late final AnimationController _position = AnimationController.unbounded(
+    vsync: this,
+    value: widget.currentIndex.toDouble(),
+  );
+
+  @override
+  void didUpdateWidget(AppNavBar old) {
+    super.didUpdateWidget(old);
+    if (old.currentIndex == widget.currentIndex) return;
+    // The new page is built in this frame. Starting after it keeps a slow
+    // build from eating the first part of the slide.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _position.animateTo(
+        widget.currentIndex.toDouble(),
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _position.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = ThemeConfig(context);
+    final count = widget.items.length;
     return ColoredBox(
       color: theme.currentBgColor,
       child: SafeArea(
@@ -41,11 +76,19 @@ class AppNavBar extends StatelessWidget {
                 ),
               ],
             ),
-            child: Row(
-              children: [
-                for (var i = 0; i < items.length; i++)
-                  Expanded(child: _item(theme, i)),
-              ],
+            // Only this layer repaints while the pill moves.
+            child: RepaintBoundary(
+              child: Stack(
+                children: [
+                  Positioned.fill(child: _pill(theme, count)),
+                  Row(
+                    children: [
+                      for (var i = 0; i < count; i++)
+                        Expanded(child: _item(theme, i)),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -53,63 +96,78 @@ class AppNavBar extends StatelessWidget {
     );
   }
 
-  Widget _item(ThemeConfig theme, int index) {
-    final item = items[index];
-    final selected = index == currentIndex;
-    final color = selected ? Colors.white : theme.unselectedColor;
-    const radius = BorderRadius.all(Radius.circular(22));
-
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
+  Widget _pill(ThemeConfig theme, int count) => AnimatedBuilder(
+    animation: _position,
+    child: FractionallySizedBox(
+      widthFactor: 1 / count,
+      heightFactor: 1,
+      child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 2),
         decoration: BoxDecoration(
-          borderRadius: radius,
+          borderRadius: BorderRadius.circular(22),
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: selected
-                ? [
-                    Color.lerp(theme.activeColor, Colors.white, 0.18)!,
-                    theme.activeColor,
-                  ]
-                : [
-                    theme.activeColor.withValues(alpha: 0),
-                    theme.activeColor.withValues(alpha: 0),
-                  ],
+            colors: [
+              Color.lerp(theme.activeColor, Colors.white, 0.18)!,
+              theme.activeColor,
+            ],
           ),
         ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            borderRadius: radius,
-            onTap: () => onTap(index),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
-              child: Column(
+      ),
+    ),
+    builder: (context, pill) => Align(
+      alignment: Alignment(
+        count < 2 ? 0 : _position.value / (count - 1) * 2 - 1,
+        0,
+      ),
+      child: pill,
+    ),
+  );
+
+  Widget _item(ThemeConfig theme, int index) {
+    final item = widget.items[index];
+    return Semantics(
+      button: true,
+      selected: index == widget.currentIndex,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => widget.onTap(index),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+          child: AnimatedBuilder(
+            animation: _position,
+            builder: (context, _) {
+              // Colour follows how much of the pill is behind this tab.
+              final covered = (1 - (_position.value - index).abs()).clamp(
+                0.0,
+                1.0,
+              );
+              final color = Color.lerp(
+                theme.unselectedColor,
+                Colors.white,
+                covered,
+              )!;
+              return Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   IconTheme(
                     data: IconThemeData(color: color, size: 24),
-                    child: selected ? item.activeIcon : item.icon,
+                    child: covered > 0.5 ? item.activeIcon : item.icon,
                   ),
                   const SizedBox(height: 3),
+                  // One weight throughout, so the label never changes width.
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
                       item.label ?? '',
                       maxLines: 1,
-                      style: selected
-                          ? outfitMedium(fontSize: 12, color: color)
-                          : outfitRegular(fontSize: 12, color: color),
+                      style: outfitMedium(fontSize: 12, color: color),
                     ),
                   ),
                 ],
-              ),
-            ),
+              );
+            },
           ),
         ),
       ),
