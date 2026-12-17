@@ -1,3 +1,5 @@
+import 'package:day_done/services/private_event_service.dart';
+import 'package:day_done/widget/calendar/private_event_widgets.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:day_done/configure/custom_snackbar.dart';
 import 'package:flutter/material.dart';
@@ -174,6 +176,18 @@ class PublicEnquiryController extends GetxController {
         type: SnackType.error,
       );
       return;
+    }
+
+    if (enquiryType.value == 'visit' && selectedSlot.value != null) {
+      final blocked = await PrivateEventService.siteVisitBlockReason(
+        tenantId: tenantId,
+        scheduledAt: (selectedSlot.value!['startTime'] as Timestamp).toDate(),
+        noTimeRequired: false,
+      );
+      if (blocked != null) {
+        await showTimeBlockedDialog(blocked);
+        return;
+      }
     }
 
     isSubmitting.value = true;

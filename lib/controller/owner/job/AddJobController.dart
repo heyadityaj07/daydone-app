@@ -1,3 +1,5 @@
+import 'package:day_done/services/private_event_service.dart';
+import 'package:day_done/widget/calendar/private_event_widgets.dart';
 import 'package:day_done/model/schedule_clash.dart';
 import 'dart:async';
 import 'dart:io';
@@ -1705,6 +1707,12 @@ class AddJobController extends GetxController {
       }
     }
 
+    final blocked = await _privateEventBlockReason();
+    if (blocked != null) {
+      await showTimeBlockedDialog(blocked);
+      return false;
+    }
+
     if (_finishBeforeStart()) {
       AppSnackbar().show(
         title: "Error",
@@ -3128,6 +3136,21 @@ class AddJobController extends GetxController {
   // ─────────────────────────────────────────
   //  PREPARE DATA HELPER
   // ─────────────────────────────────────────
+  Future<String?> _privateEventBlockReason() async {
+    final tenantId = AppPreferences.getTenantId();
+    if (tenantId == null || scheduledDate.value == null) return null;
+    final editing = editingJobId.value;
+    final stored = editing.isEmpty
+        ? null
+        : await PrivateEventService.storedJob(editing);
+    final data = _prepareJobData(tenantId, '');
+    return PrivateEventService.jobBlockReason({
+      ...?stored,
+      ...data,
+      'employeeTasks': [for (final task in tasks) task.toFirestore()],
+    }, previous: stored);
+  }
+
   Map<String, dynamic> _prepareJobData(String tenantId, String uid) {
     DateTime? finalScheduledAt;
     if (scheduledDate.value != null) {

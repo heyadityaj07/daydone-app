@@ -8,10 +8,12 @@ import 'package:day_done/controller/owner/settings/site_visit_calendar_controlle
 import 'package:day_done/model/calendar_time_grid.dart';
 import 'package:day_done/model/holiday_request_model.dart';
 import 'package:day_done/model/home_job_model.dart';
+import 'package:day_done/model/private_event.dart';
 import 'package:day_done/model/site_visit_model.dart';
 import 'package:day_done/routes/routes.dart';
 import 'package:day_done/widget/calendar/calendar_entry.dart';
 import 'package:day_done/widget/calendar/calendar_layout_toggle.dart';
+import 'package:day_done/widget/calendar/private_event_widgets.dart';
 import 'package:day_done/widget/calendar/schedule_month_view.dart';
 import 'package:day_done/widget/calendar/time_grid_view.dart';
 import 'package:flutter/material.dart';
@@ -57,6 +59,27 @@ class CalendarDailyScreen extends GetView<CalendarController> {
                         () => CalendarLayoutToggle(
                           value: controller.layout.value,
                           onChanged: (v) => controller.layout.value = v,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      // New Private Event
+                      GestureDetector(
+                        onTap: () => showPrivateEventSheet(
+                          context,
+                          date: controller.selectedDate.value,
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.all(7),
+                          decoration: BoxDecoration(
+                            color: theme.MsecondaryBackground,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(
+                            Icons.lock_clock_outlined,
+                            size: 18,
+                            color: primary,
+                            semanticLabel: 'New Private Event',
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -247,6 +270,7 @@ class CalendarDailyScreen extends GetView<CalendarController> {
               controller.selectedDate.value;
               controller.holidays.length;
               controller.siteVisits.length;
+              controller.privateEvents.toList();
               final isSchedule =
                   controller.layout.value == CalendarLayout.schedule;
 
@@ -301,6 +325,7 @@ class CalendarDailyScreen extends GetView<CalendarController> {
       // Rebuild when assignees or tasks change.
       controller.employees.length;
       controller.tasks.length;
+      controller.privateEvents.toList();
 
       if (view == 'Monthly') {
         final month = controller.focusedDay.value;
@@ -337,6 +362,13 @@ class CalendarDailyScreen extends GetView<CalendarController> {
           CalendarEntry.holiday(
             holiday,
             onTap: () => _showHolidayDetailsSheet(holiday, context),
+          ),
+        for (final event in controller.getPrivateEventsForDate(date))
+          CalendarEntry.privateEvent(
+            event,
+            date,
+            onTap: () =>
+                showPrivateEventSheet(context, event: event, date: date),
           ),
         for (final visit in controller.getSiteVisitsForDate(date))
           CalendarEntry.siteVisit(
@@ -384,8 +416,12 @@ class CalendarDailyScreen extends GetView<CalendarController> {
       final dayJobs = controller.getJobsForDate(date);
       final daySiteVisits = controller.getSiteVisitsForDate(date);
       final dayHolidays = controller.getHolidaysForDate(date);
+      final dayEvents = controller.getPrivateEventsForDate(date);
 
-      if (dayJobs.isEmpty && daySiteVisits.isEmpty && dayHolidays.isEmpty) {
+      if (dayJobs.isEmpty &&
+          daySiteVisits.isEmpty &&
+          dayHolidays.isEmpty &&
+          dayEvents.isEmpty) {
         return Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -460,6 +496,7 @@ class CalendarDailyScreen extends GetView<CalendarController> {
           ),
           // Holidays (at the top of the day)
           ...dayHolidays.map((h) => _dailyHolidayCard(h, context)),
+          ...dayEvents.map((e) => PrivateEventCard(event: e, date: date)),
           // Site Visits
           ...daySiteVisits.map((sv) => _siteVisitCard(sv, context)),
           // Jobs
@@ -1400,6 +1437,7 @@ class CalendarDailyScreen extends GetView<CalendarController> {
           final dayJobs = controller.getJobsForDate(date);
           final daySiteVisits = controller.getSiteVisitsForDate(date);
           final dayHolidays = controller.getHolidaysForDate(date);
+          final dayEvents = controller.getPrivateEventsForDate(date);
           final isToday = isSameDay(date, DateTime.now());
           final totalAmount = dayJobs.fold<double>(
             0,
@@ -1408,13 +1446,15 @@ class CalendarDailyScreen extends GetView<CalendarController> {
           final hasItems =
               dayJobs.isNotEmpty ||
               daySiteVisits.isNotEmpty ||
-              dayHolidays.isNotEmpty;
+              dayHolidays.isNotEmpty ||
+              dayEvents.isNotEmpty;
 
           return _weeklyDayCard(
             date: date,
             dayJobs: dayJobs,
             daySiteVisits: daySiteVisits,
             dayHolidays: dayHolidays,
+            dayEvents: dayEvents,
             totalAmount: totalAmount,
             isToday: isToday,
             hasItems: hasItems,
@@ -1431,6 +1471,7 @@ class CalendarDailyScreen extends GetView<CalendarController> {
     required List<HomeJobModel> dayJobs,
     required List<SiteVisit> daySiteVisits,
     required List<HolidayRequest> dayHolidays,
+    required List<PrivateEvent> dayEvents,
     required double totalAmount,
     required bool isToday,
     required bool hasItems,
@@ -1509,6 +1550,11 @@ class CalendarDailyScreen extends GetView<CalendarController> {
                           if (dayHolidays.isNotEmpty) {
                             parts.add('${dayHolidays.length} on holiday');
                           }
+                          if (dayEvents.isNotEmpty) {
+                            parts.add(
+                              '${dayEvents.length} private event${dayEvents.length != 1 ? 's' : ''}',
+                            );
+                          }
                           final summaryText = parts.isNotEmpty
                               ? parts.join(', ')
                               : 'Nothing scheduled';
@@ -1538,6 +1584,7 @@ class CalendarDailyScreen extends GetView<CalendarController> {
               const SizedBox(height: 10),
               // Holidays
               ...dayHolidays.map((h) => _weeklyHolidayItem(h, context)),
+              ...dayEvents.map((e) => PrivateEventCard(event: e, date: date)),
               // Site visits
               ...daySiteVisits.map((sv) {
                 final timeStr = sv.noTimeRequired
@@ -1833,6 +1880,7 @@ class CalendarDailyScreen extends GetView<CalendarController> {
     final holidayCount = cellData.holidayCount;
     final remainingTasks = cellData.remainingTasks;
     final hasRecurring = cellData.hasUnscheduledRecurring;
+    final hasPrivate = controller.getPrivateEventsForDate(day).isNotEmpty;
 
     return Stack(
       children: [
@@ -1902,6 +1950,17 @@ class CalendarDailyScreen extends GetView<CalendarController> {
                           shape: BoxShape.circle,
                         ),
                       ),
+                    if (hasPrivate) ...[
+                      const SizedBox(width: 2),
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: isSelected ? white : kPrivateEventColor,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ],
                     // Yellow dot: at least one recurring job with no series generated
                     if (hasRecurring) ...[
                       if (jobCount > 0 || svCount > 0 || holidayCount > 0)
