@@ -1,3 +1,4 @@
+import 'package:day_done/model/home_job_model.dart';
 import 'package:day_done/model/schedule_clash.dart';
 import 'dart:async';
 import 'dart:io';
@@ -884,52 +885,39 @@ class AddJobController extends GetxController {
     return false;
   }
 
-  bool isEmployeeOverlapping(String empId, DateTime date) {
-    final jobsController = Get.find<JobsController>();
-
-    final newStart = DateTime(date.year, date.month, date.day);
-    final newEnd = scheduledEndDate.value != null
-        ? DateTime(
-            scheduledEndDate.value!.year,
-            scheduledEndDate.value!.month,
-            scheduledEndDate.value!.day,
-          )
-        : newStart;
-
-    return jobsController.allJobs.any((job) {
-      if (editingJobId.value.isNotEmpty &&
-          (job.id == editingJobId.value || job.jobid == editingJobId.value)) {
-        return false;
-      }
-
-      final status = job.status.toLowerCase();
-      if (status == 'completed' ||
-          status == 'cancelled' ||
-          status == 'declined' ||
-          status == 'skipped') {
-        return false;
-      }
-
-      final isAssigned = (job.assignedEmployees ?? []).contains(empId);
-      if (!isAssigned) return false;
-
-      if (job.scheduledAt == null) return false;
-
-      final existingStart = DateTime(
-        job.scheduledAt!.year,
-        job.scheduledAt!.month,
-        job.scheduledAt!.day,
-      );
-      final existingEnd = job.endDate != null
-          ? DateTime(job.endDate!.year, job.endDate!.month, job.endDate!.day)
-          : existingStart;
-
-      return (newStart.isBefore(existingEnd) ||
-              newStart.isAtSameMomentAs(existingEnd)) &&
-          (existingStart.isBefore(newEnd) ||
-              existingStart.isAtSameMomentAs(newEnd));
-    });
+  /// The job being entered, in the shape [jobsClash] compares.
+  Map<String, dynamic> _scheduleBeingEntered(DateTime date) {
+    String? hhmm(TimeOfDay? t) => t == null || noTimeRequired.value
+        ? null
+        : '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+    final time = noTimeRequired.value ? null : scheduledTime.value;
+    return {
+      'scheduledAt': DateTime(
+        date.year,
+        date.month,
+        date.day,
+        time?.hour ?? 0,
+        time?.minute ?? 0,
+      ),
+      'scheduledEndAt': scheduledEndDate.value,
+      'scheduledTime': hhmm(time),
+      'scheduledEndTime': hhmm(scheduledEndTime.value),
+      'noTimeRequired': time == null,
+    };
   }
+
+  List<HomeJobModel> _clashesFor(List<String> employeeIds, DateTime date) {
+    if (!Get.isRegistered<JobsController>()) return [];
+    return clashingJobs(
+      _scheduleBeingEntered(date),
+      Get.find<JobsController>().allJobs,
+      employeeIds,
+      excludeId: editingJobId.value,
+    );
+  }
+
+  bool isEmployeeOverlapping(String empId, DateTime date) =>
+      _clashesFor([empId], date).isNotEmpty;
 
   List<Map<String, String>> getConflictingJobsForEmployees(
     List<String> employeeIds,
@@ -937,64 +925,26 @@ class AddJobController extends GetxController {
   ) {
     if (date == null) return [];
 
-    if (!Get.isRegistered<JobsController>()) return [];
-    final jobsController = Get.find<JobsController>();
+    return [
+      for (final job in _clashesFor(employeeIds, date))
+        {
+          'reference': job.jobReference.isNotEmpty
+              ? job.jobReference
+              : (job.id.isNotEmpty ? job.id : 'Job'),
+          'date': _whenOf(job),
+        },
+    ];
+  }
 
-    final newStart = DateTime(date.year, date.month, date.day);
-    final newEnd = scheduledEndDate.value != null
-        ? DateTime(
-            scheduledEndDate.value!.year,
-            scheduledEndDate.value!.month,
-            scheduledEndDate.value!.day,
-          )
-        : newStart;
-
-    final List<Map<String, String>> conflictingJobs = [];
-
-    for (var job in jobsController.allJobs) {
-      if (editingJobId.value.isNotEmpty &&
-          (job.id == editingJobId.value || job.jobid == editingJobId.value)) {
-        continue;
-      }
-
-      final status = job.status.toLowerCase();
-      if (status == 'completed' ||
-          status == 'cancelled' ||
-          status == 'declined' ||
-          status == 'skipped') {
-        continue;
-      }
-
-      final isAssigned = (job.assignedEmployees ?? []).any(
-        (e) => employeeIds.contains(e),
-      );
-      if (!isAssigned) continue;
-      if (job.scheduledAt == null) continue;
-
-      final existingStart = DateTime(
-        job.scheduledAt!.year,
-        job.scheduledAt!.month,
-        job.scheduledAt!.day,
-      );
-      final existingEnd = job.endDate != null
-          ? DateTime(job.endDate!.year, job.endDate!.month, job.endDate!.day)
-          : existingStart;
-
-      final isOverlapping =
-          (newStart.isBefore(existingEnd) ||
-              newStart.isAtSameMomentAs(existingEnd)) &&
-          (existingStart.isBefore(newEnd) ||
-              existingStart.isAtSameMomentAs(newEnd));
-
-      if (isOverlapping) {
-        final ref = job.jobReference.isNotEmpty
-            ? job.jobReference
-            : (job.id.isNotEmpty ? job.id : 'Job');
-        final dateStr = DateFormat('dd/MM/yyyy').format(existingStart);
-        conflictingJobs.add({'reference': ref, 'date': dateStr});
-      }
-    }
-    return conflictingJobs;
+  String _whenOf(HomeJobModel job) {
+    final data = {
+      'scheduledAt': job.scheduledAt,
+      'scheduledTime': job.scheduledTime,
+      'scheduledEndTime': job.scheduledEndTime,
+      'noTimeRequired': job.noTimeRequired,
+    };
+    final finish = finishTimeOf(data);
+    return '${DateFormat('dd/MM/yyyy').format(job.scheduledAt!)} at ${startTimeOf(data) ?? 'Any time'}${finish == null ? '' : '–$finish'}';
   }
 
   /// Checks if any assigned employee is on holiday on the given date
