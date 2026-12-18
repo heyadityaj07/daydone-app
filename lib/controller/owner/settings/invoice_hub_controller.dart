@@ -10,6 +10,7 @@ import 'package:day_done/configure/custom_snackbar.dart';
 import 'package:day_done/controller/owner/settings/settings_controller.dart';
 import 'package:day_done/model/invoice_model.dart';
 import 'package:day_done/model/hub_invoice.dart';
+import 'package:day_done/model/collectible.dart';
 import 'package:day_done/model/money.dart';
 import 'package:day_done/model/task_order.dart';
 import 'package:day_done/model/xero_sync_state.dart';
@@ -520,7 +521,9 @@ class InvoiceHubController extends GetxController {
         } else {
           amountSent = totalAmt;
         }
-      } else if (isDepositJob) {
+      } else if (isDepositJob && isJobCollectible(data)) {
+        // Owed only once the quote is accepted: an unaccepted, declined or
+        // skipped quote owes nothing yet. Same rule as the Debt List.
         // If the deposit has not been paid, consider it pending
         if (paidAmt < depositAmount) {
           shouldShow = true;
